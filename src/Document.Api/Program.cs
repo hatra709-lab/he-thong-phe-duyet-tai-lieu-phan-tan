@@ -1,6 +1,7 @@
-
+using Document.Api.Messaging;
 using Document.Api.Models;
 using Document.Api.Data;
+using Document.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 using DocumentEntity = global::Document.Api.Models.Document;
 
@@ -17,6 +18,9 @@ var connectionString = builder.Configuration
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
+
+// Đăng ký dịch vụ gửi sự kiện RabbitMQ
+builder.Services.AddSingleton<RabbitMqPublisher>();
 
 var app = builder.Build();
 
@@ -217,7 +221,8 @@ app.MapGet("/documents/{id:int}", async (
 app.MapPost("/documents/{id:int}/submit", async (
     int id,
     SubmitDocumentRequest request,
-    AppDbContext db) =>
+    AppDbContext db,
+    RabbitMqPublisher publisher) =>
 {
     // Bước 1: Tìm tài liệu
     var document = await db.Documents
@@ -287,15 +292,58 @@ app.MapPost("/documents/{id:int}/submit", async (
     db.DocumentHistories.Add(history);
 
     // Bước 7: Lưu lịch sử và hoàn tất transaction
-    await db.SaveChangesAsync();
-    await transaction.CommitAsync();
+   
+await db.SaveChangesAsync();
+await transaction.CommitAsync();
 
-    return Results.Ok(new
-    {
-        DocumentId = id,
-        Status = "Submitted",
-        Message = "Gửi tài liệu thành công."
-    });
+// ========================================
+// GỬI SỰ KIỆN LÊN RABBITMQ
+// ========================================
+
+bool publishSucceeded = false;
+
+try
+{
+    // Tạo sự kiện khi tài liệu được gửi
+    var submittedEvent = new DocumentSubmittedEvent(
+        Guid.NewGuid(),
+        document.Id,
+        document.Title,
+        document.CreatedById,
+        document.ApproverId,
+        now
+    );
+
+    // Gửi sự kiện lên RabbitMQ
+    await publisher.PublishAsync(submittedEvent);
+
+    publishSucceeded = true;
+
+    app.Logger.LogInformation(
+        "Đã gửi sự kiện DocumentSubmitted cho tài liệu {DocumentId}",
+        id
+    );
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(
+        ex,
+        "Không thể gửi sự kiện RabbitMQ cho tài liệu {DocumentId}",
+        id
+    );
+}
+
+// Trả về kết quả
+return Results.Ok(new
+{
+    DocumentId = id,
+    Status = "Submitted",
+    RabbitMqPublishAttemptSucceeded = publishSucceeded,
+    Message = publishSucceeded
+        ? "Gửi tài liệu và phát sự kiện thành công."
+        : "Đã gửi tài liệu nhưng chưa phát được sự kiện RabbitMQ."
+});
+
 });
 
 // ========================================
@@ -341,7 +389,8 @@ app.MapGet("/documents/{id:int}/history", async (
 app.MapPost("/documents/{id:int}/approve", async (
     int id,
     ApproveDocumentRequest request,
-    AppDbContext db) =>
+    AppDbContext db,
+    RabbitMqPublisher publisher) =>
 {
     // 1. Tìm tài liệu
     var document = await db.Documents
@@ -421,15 +470,51 @@ app.MapPost("/documents/{id:int}/approve", async (
         CreatedAt = now
     });
 
-    await db.SaveChangesAsync();
-    await transaction.CommitAsync();
+   
+await db.SaveChangesAsync();
+await transaction.CommitAsync();
 
-    return Results.Ok(new
-    {
-        DocumentId = id,
-        Status = "Approved",
-        Message = "Phê duyệt tài liệu thành công."
-    });
+// Phát sự kiện DocumentApproved lên RabbitMQ
+bool publishSucceeded = false;
+
+try
+{
+    var approvedEvent = new DocumentApprovedEvent(
+        Guid.NewGuid(),
+        document.Id,
+        document.Title,
+        document.CreatedById,
+        document.ApproverId,
+        now
+    );
+
+    await publisher.PublishAsync(approvedEvent);
+    publishSucceeded = true;
+
+    app.Logger.LogInformation(
+        "Đã gửi sự kiện DocumentApproved cho tài liệu {DocumentId}",
+        id
+    );
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(
+        ex,
+        "Lỗi gửi sự kiện Approved cho tài liệu {DocumentId}",
+        id
+    );
+}
+
+return Results.Ok(new
+{
+    DocumentId = id,
+    Status = "Approved",
+    RabbitMqPublishAttemptSucceeded = publishSucceeded,
+    Message = publishSucceeded
+        ? "Phê duyệt và phát sự kiện thành công."
+        : "Đã phê duyệt nhưng phát sự kiện RabbitMQ thất bại."
+});
+
 });
 
 
@@ -442,7 +527,8 @@ app.MapPost("/documents/{id:int}/approve", async (
 app.MapPost("/documents/{id:int}/reject", async (
     int id,
     RejectDocumentRequest request,
-    AppDbContext db) =>
+    AppDbContext db,
+    RabbitMqPublisher publisher) =>
 {
     // 1. Tìm tài liệu
     var document = await db.Documents
@@ -536,13 +622,49 @@ app.MapPost("/documents/{id:int}/reject", async (
     await db.SaveChangesAsync();
     await transaction.CommitAsync();
 
-    return Results.Ok(new
+    // Phát sự kiện DocumentRejected lên RabbitMQ
+    bool publishSucceeded = false;
+
+    try
     {
-        DocumentId = id,
-        Status = "Rejected",
-        Reason = request.Reason.Trim(),
-        Message = "Từ chối tài liệu thành công."
-    });
+    var rejectedEvent = new DocumentRejectedEvent(
+        Guid.NewGuid(),
+        document.Id,
+        document.Title,
+        document.CreatedById,
+        document.ApproverId,
+        request.Reason!.Trim(),
+        now
+    );
+    
+    await publisher.PublishAsync(rejectedEvent);
+        publishSucceeded = true;
+
+        app.Logger.LogInformation(
+        "Đã gửi sự kiện DocumentRejected cho tài liệu {DocumentId}",
+        id
+    );
+    }
+catch (Exception ex)
+{
+    app.Logger.LogError(
+        ex,
+        "Lỗi gửi sự kiện Rejected cho tài liệu {DocumentId}",
+        id
+    );
+}
+
+return Results.Ok(new
+{
+    DocumentId = id,
+    Status = "Rejected",
+    Reason = request.Reason!.Trim(),
+    RabbitMqPublishAttemptSucceeded = publishSucceeded,
+    Message = publishSucceeded
+        ? "Từ chối và phát sự kiện thành công."
+        : "Đã từ chối nhưng phát sự kiện RabbitMQ thất bại."
+});
+
 });
 
 
