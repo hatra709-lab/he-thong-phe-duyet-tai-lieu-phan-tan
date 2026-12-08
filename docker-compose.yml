@@ -57,6 +57,25 @@ services:
       retries: 10
       start_period: 30s
 
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/Notification.Service/Dockerfile
+
+    environment:
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD}
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+    restart: unless-stopped
+
 
   ef-tools:
     image: mcr.microsoft.com/dotnet/sdk:10.0

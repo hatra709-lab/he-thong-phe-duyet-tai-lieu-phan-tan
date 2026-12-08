@@ -100,6 +100,9 @@ public class AppDbContext : DbContext
             entity.Property(x => x.Message)
                 .IsRequired();
 
+            entity.HasIndex(x => x.EventId)
+                .IsUnique();
+
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(x => x.UserId)

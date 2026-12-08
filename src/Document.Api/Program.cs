@@ -667,10 +667,104 @@ return Results.Ok(new
 
 });
 
+ // ========================================
+ // TUẦN 5: API XEM THÔNG BÁO
+ // GET /notifications?userId=2
+ // ========================================
 
-// ========================================
-// KHỞI CHẠY ỨNG DỤNG
-// ========================================
+app.MapGet("/notifications", async (
+    int userId,
+    AppDbContext db) =>
+{
+    // Kiểm tra mã người dùng
+    if (userId <= 0)
+    {
+        return Results.BadRequest(new
+        {
+            Message = "Mã người dùng không hợp lệ."
+        });
+    }
+
+    // Kiểm tra người dùng có tồn tại
+    var userExists = await db.Users
+        .AnyAsync(u => u.Id == userId);
+
+    if (!userExists)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Không tìm thấy người dùng."
+        });
+    }
+
+    // Lấy thông báo từ PostgreSQL
+    var notifications = await db.Notifications
+        .AsNoTracking()
+        .Where(n => n.UserId == userId)
+        .OrderByDescending(n => n.CreatedAt)
+        .Select(n => new
+        {
+            n.Id,
+            n.UserId,
+            n.DocumentId,
+            n.Message,
+            n.IsRead,
+            n.CreatedAt
+        })
+        .ToListAsync();
+
+    return Results.Ok(notifications);
+});
+
+
+ // ========================================
+ // TUẦN 5: ĐÁNH DẤU THÔNG BÁO ĐÃ ĐỌC
+ // POST /notifications/{id}/read?userId=2
+ // ========================================
+
+app.MapPost("/notifications/{id:int}/read", async (
+    int id,
+    int userId,
+    AppDbContext db) =>
+{
+    // Kiểm tra dữ liệu đầu vào
+    if (id <= 0 || userId <= 0)
+    {
+        return Results.BadRequest(new
+        {
+            Message = "Mã thông báo hoặc người dùng không hợp lệ."
+        });
+    }
+
+    // Tìm thông báo thuộc về người dùng
+    var notification = await db.Notifications
+        .FirstOrDefaultAsync(n =>
+            n.Id == id &&
+            n.UserId == userId);
+
+    if (notification == null)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Không tìm thấy thông báo của người dùng."
+        });
+    }
+
+    // Chỉ cập nhật nếu chưa đọc
+    if (!notification.IsRead)
+    {
+        notification.IsRead = true;
+        await db.SaveChangesAsync();
+    }
+
+    return Results.Ok(new
+    {
+        NotificationId = notification.Id,
+        UserId = notification.UserId,
+        IsRead = notification.IsRead,
+        Message = "Đã đánh dấu thông báo là đã đọc."
+    });
+});
 
 
 app.Run();

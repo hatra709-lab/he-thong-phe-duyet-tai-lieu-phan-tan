@@ -5,6 +5,9 @@ public class Notification
 {
     public int Id { get; set; }
 
+    // Mã sự kiện RabbitMQ, dùng để chống trùng lặp
+    public Guid? EventId { get; set; }
+
     public int UserId { get; set; }
 
     public int DocumentId { get; set; }

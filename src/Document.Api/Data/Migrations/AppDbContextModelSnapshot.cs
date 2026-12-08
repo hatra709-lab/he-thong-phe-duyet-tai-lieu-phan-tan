@@ -138,6 +138,9 @@ namespace Document.Api.Data.Migrations
                     b.Property<int>("DocumentId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsRead")
                         .HasColumnType("boolean");
 
@@ -151,6 +154,9 @@ namespace Document.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DocumentId");
+
+                    b.HasIndex("EventId")
+                        .IsUnique();
 
                     b.HasIndex("UserId");
 

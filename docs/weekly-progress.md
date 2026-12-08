@@ -134,3 +134,99 @@ lý do xử lý và thời gian thực hiện.
 - Tạo sự kiện khi tài liệu được gửi phê duyệt.
 - Tạo sự kiện khi tài liệu được duyệt hoặc từ chối.
 - Chuẩn bị Notification Service nhận sự kiện.
+
+
+## Tuần 4: Tích hợp RabbitMQ và thiết kế giao diện mẫu
+
+### 1. Mục tiêu
+Tích hợp RabbitMQ để thực hiện giao tiếp bất đồng bộ
+giữa các dịch vụ, đồng thời xây dựng giao diện mẫu
+cho hệ thống phê duyệt tài liệu.
+
+### 2. Công việc đã thực hiện
+- Triển khai RabbitMQ bằng Docker Compose.
+- Cấu hình RabbitMQ Management.
+- Cài đặt thư viện RabbitMQ.Client cho Document.Api.
+- Tạo các sự kiện trong Document.Contracts:
+  - DocumentSubmittedEvent
+  - DocumentApprovedEvent
+  - DocumentRejectedEvent
+- Xây dựng RabbitMqPublisher.
+- Tích hợp gửi sự kiện khi:
+  - Nhân viên gửi tài liệu phê duyệt.
+  - Trưởng phòng phê duyệt tài liệu.
+  - Trưởng phòng từ chối tài liệu.
+- Tạo exchange document.events.
+- Sử dụng hàng đợi notification.events.
+- Thiết kế giao diện mẫu tại GiaoDien/index.html.
+
+### 3. Kết quả kiểm thử
+- PostgreSQL hoạt động bình thường.
+- Document.Api kết nối RabbitMQ thành công.
+- RabbitMQ nhận được 5 thông điệp kiểm thử.
+- Xác nhận đủ 3 loại sự kiện Submit, Approve, Reject.
+- Nội dung sự kiện được gửi dưới định dạng JSON.
+- Giao diện mẫu có các màn hình:
+  - Tổng quan tài liệu.
+  - Tài liệu của tôi.
+  - Danh sách chờ phê duyệt.
+  - Chi tiết và lịch sử tài liệu.
+  - Tạo tài liệu mới.
+
+### 4. Hạn chế
+- Chưa có Consumer xử lý thông điệp RabbitMQ.
+- Chưa tạo thông báo thực tế cho người dùng.
+- Giao diện HTML mới sử dụng dữ liệu mẫu.
+- Chưa kết nối giao diện với Document.Api.
+
+### 5. Kế hoạch tuần 5
+- Xây dựng Notification.Service.
+- Xây dựng RabbitMQ Consumer.
+- Nhận và xử lý các sự kiện từ Document.Api.
+- Lưu thông báo vào PostgreSQL.
+- Xây dựng API quản lý thông báo.
+- Kiểm thử giao tiếp giữa các dịch vụ.
+
+
+## Tuần 5: Xây dựng Notification.Service
+
+### 1. Mục tiêu
+Xây dựng dịch vụ thông báo độc lập, nhận sự kiện
+từ RabbitMQ và lưu thông báo vào PostgreSQL.
+
+### 2. Công việc đã thực hiện
+- Cấu hình Notification.Service chạy bằng Docker.
+- Cài đặt RabbitMQ.Client và Npgsql.
+- Xây dựng RabbitMQ Consumer.
+- Nhận ba sự kiện:
+  - DocumentSubmittedEvent
+  - DocumentApprovedEvent
+  - DocumentRejectedEvent
+- Lưu thông báo vào bảng Notifications.
+- Bổ sung EventId và migration AddNotificationEventId.
+- Chống tạo thông báo trùng lặp.
+- Xử lý thông điệp có dữ liệu sai định dạng.
+- Xây dựng các API:
+  - GET /notifications
+  - GET /notifications/unread-count
+  - POST /notifications/{id}/read
+
+### 3. Kết quả kiểm thử
+- Nhân viên gửi tài liệu: trưởng phòng nhận thông báo.
+- Trưởng phòng phê duyệt: nhân viên nhận thông báo.
+- Trưởng phòng từ chối: nhân viên nhận được lý do.
+- Đánh dấu thông báo đã đọc thành công.
+- Sự kiện có EventId trùng được bỏ qua.
+- Thông điệp sai định dạng không bị xử lý lặp vô hạn.
+
+### 4. Hạn chế
+- Giao diện HTML chưa kết nối với API thật.
+- Chưa triển khai xác thực người dùng.
+- Chưa có Dead Letter Queue cho thông điệp lỗi.
+- Chưa có cơ chế Transactional Outbox.
+
+### 5. Kế hoạch tuần 6
+- Xây dựng giao diện Blazor trong Document.Web.
+- Sử dụng thiết kế GiaoDien/index.html đã thống nhất.
+- Kết nối các API tài liệu và thông báo.
+- Kiểm thử thao tác của nhân viên và trưởng phòng.
