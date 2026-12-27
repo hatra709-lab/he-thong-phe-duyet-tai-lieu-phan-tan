@@ -1,0 +1,424 @@
+
+@page "/employee/dashboard"
+@rendermode InteractiveServer
+
+@using System.Net.Http.Json
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Tổng quan nhân viên - DocumentFlow</PageTitle>
+
+<div class="employee-page">
+    <div class="employee-heading">
+        <div>
+            <h1>Xin chào, Nguyễn Văn An!</h1>
+            <p>Theo dõi tài liệu và tiến độ phê duyệt của bạn.</p>
+        </div>
+
+        <a class="employee-create" href="/create-document">
+            + Tạo tài liệu mới
+        </a>
+    </div>
+
+    @if (loading)
+    {
+        <div class="employee-message">Đang tải dữ liệu...</div>
+    }
+    else if (errorMessage is not null)
+    {
+        <div class="employee-error">@errorMessage</div>
+    }
+    else
+    {
+        <div class="employee-stats">
+            <div class="employee-stat stat-blue">
+                <span>Tài liệu đã tạo</span>
+                <strong>@MyDocuments.Count</strong>
+            </div>
+
+            <div class="employee-stat stat-yellow">
+                <span>Chờ phê duyệt</span>
+                <strong>@CountStatus("Submitted")</strong>
+            </div>
+
+            <div class="employee-stat stat-green">
+                <span>Đã phê duyệt</span>
+                <strong>@CountStatus("Approved")</strong>
+            </div>
+
+            <div class="employee-stat stat-red">
+                <span>Đã từ chối</span>
+                <strong>@CountStatus("Rejected")</strong>
+            </div>
+        </div>
+
+        <div class="employee-panel">
+            <div class="employee-panel-heading">
+                <h2>Tài liệu của tôi</h2>
+                <p>
+                    Xem trạng thái và vị trí chờ phê duyệt
+                    của từng tài liệu.
+                </p>
+            </div>
+
+            @if (MyDocuments.Count == 0)
+            {
+                <div class="employee-empty">
+                    Bạn chưa tạo tài liệu nào.
+                </div>
+            }
+            else
+            {
+                <div class="employee-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Mã</th>
+                                <th>Tên tài liệu</th>
+                                <th>Trạng thái</th>
+                                <th>Vị trí chờ</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @foreach (var doc in MyDocuments)
+                            {
+                                <tr>
+                                    <td><strong>@doc.Id</strong></td>
+
+                                    <td>@doc.Title</td>
+
+                                    <td>
+                                        <span class="@GetStatusClass(doc.Status)">
+                                            @GetStatusText(doc.Status)
+                                        </span>
+                                    </td>
+
+                                    <td>
+                                        @if (doc.Status == "Submitted")
+                                        {
+                                            <strong class="employee-position">
+                                                @GetQueuePosition(doc)
+                                            </strong>
+                                        }
+                                        else
+                                        {
+                                            <span class="employee-muted">—</span>
+                                        }
+                                    </td>
+
+                                    <td>
+                                        <a class="employee-detail"
+                                           href="@($"/document-detail/{doc.Id}")">
+                                            Xem chi tiết
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <div class="employee-hint">
+            <strong>Thông tin hàng chờ:</strong>
+            Vị trí 1 là tài liệu được xử lý tiếp theo.
+            Khi tài liệu phía trước được phê duyệt hoặc
+            từ chối, vị trí của bạn sẽ được cập nhật
+            khi tải lại trang.
+        </div>
+    }
+</div>
+
+@code {
+    private const int EmployeeId = 2;
+
+    private List<DocumentItem> allDocuments = new();
+
+    private bool loading = true;
+    private string? errorMessage;
+
+    private List<DocumentItem> MyDocuments =>
+        allDocuments
+            .Where(d => d.CreatedById == EmployeeId)
+            .OrderBy(d => d.Id)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var client =
+                HttpClientFactory.CreateClient("DocumentApi");
+
+            allDocuments =
+                await client.GetFromJsonAsync<List<DocumentItem>>(
+                    "documents"
+                ) ?? new();
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException ||
+            ex is System.Text.Json.JsonException ||
+            ex is TaskCanceledException)
+        {
+            errorMessage = "Không tải được dữ liệu: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private int CountStatus(string status)
+    {
+        return MyDocuments.Count(d => d.Status == status);
+    }
+
+    private string GetQueuePosition(DocumentItem document)
+    {
+        var queue = allDocuments
+            .Where(d =>
+                d.Status == "Submitted" &&
+                d.ApproverId == document.ApproverId)
+            .OrderBy(d => d.UpdatedAt)
+            .ThenBy(d => d.Id)
+            .ToList();
+
+        var index = queue.FindIndex(d => d.Id == document.Id);
+
+        return index < 0
+            ? "—"
+            : $"{index + 1} / {queue.Count}";
+    }
+
+    private static string GetStatusText(string status) =>
+        status switch
+        {
+            "Draft" => "Bản nháp",
+            "Submitted" => "Chờ phê duyệt",
+            "Approved" => "Đã phê duyệt",
+            "Rejected" => "Đã từ chối",
+            _ => status
+        };
+
+    private static string GetStatusClass(string status) =>
+        status switch
+        {
+            "Draft" => "employee-status status-draft",
+            "Submitted" => "employee-status status-submitted",
+            "Approved" => "employee-status status-approved",
+            "Rejected" => "employee-status status-rejected",
+            _ => "employee-status"
+        };
+
+    public sealed class DocumentItem
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = "";
+        public int CreatedById { get; set; }
+        public int ApproverId { get; set; }
+        public string Status { get; set; } = "";
+        public DateTime UpdatedAt { get; set; }
+    }
+}
+
+<style>
+    .employee-page {
+        color: #263d56;
+        font-family: 'Segoe UI', Arial, sans-serif;
+    }
+
+    .employee-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin: 20px 0 26px;
+    }
+
+    .employee-heading h1 {
+        font-size: 28px;
+        color: #24527d;
+        margin: 0 0 8px;
+    }
+
+    .employee-heading p,
+    .employee-panel-heading p {
+        color: #6b8197;
+        margin: 0;
+    }
+
+    .employee-create {
+        padding: 12px 18px;
+        background: #317ef0;
+        color: white;
+        border-radius: 10px;
+        text-decoration: none;
+        font-weight: 700;
+    }
+
+    .employee-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+        margin-bottom: 24px;
+    }
+
+    .employee-stat {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        border-radius: 15px;
+        padding: 22px;
+    }
+
+    .employee-stat span {
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .employee-stat strong {
+        font-size: 31px;
+    }
+
+    .stat-blue {
+        background: #e9f4ff;
+        color: #2563eb;
+    }
+
+    .stat-yellow {
+        background: #fff3de;
+        color: #a76212;
+    }
+
+    .stat-green {
+        background: #e5f9f1;
+        color: #087b69;
+    }
+
+    .stat-red {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    .employee-panel {
+        background: white;
+        border: 1px solid #e1edf5;
+        border-radius: 16px;
+        overflow: hidden;
+    }
+
+    .employee-panel-heading {
+        padding: 21px;
+        background: #f4fbff;
+    }
+
+    .employee-panel-heading h2 {
+        font-size: 19px;
+        color: #2e5575;
+        margin: 0 0 7px;
+    }
+
+    .employee-table-wrap {
+        overflow-x: auto;
+    }
+
+    .employee-page table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .employee-page th,
+    .employee-page td {
+        text-align: left;
+        padding: 16px;
+        border-bottom: 1px solid #e1edf5;
+    }
+
+    .employee-page th {
+        font-size: 12px;
+        color: #5d829c;
+        background: #f0f8ff;
+    }
+
+    .employee-page tbody tr:hover {
+        background: #f7fcff;
+    }
+
+    .employee-status {
+        display: inline-block;
+        padding: 6px 11px;
+        border-radius: 20px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .status-draft {
+        background: #edf5ff;
+        color: #5b7595;
+    }
+
+    .status-submitted {
+        background: #fff4dc;
+        color: #ab6417;
+    }
+
+    .status-approved {
+        background: #e5f9f1;
+        color: #087b69;
+    }
+
+    .status-rejected {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    .employee-position {
+        color: #2563eb;
+    }
+
+    .employee-muted {
+        color: #8798a9;
+    }
+
+    .employee-detail {
+        color: #256ce4;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+    .employee-hint {
+        margin-top: 20px;
+        padding: 17px;
+        background: #eaf7ff;
+        border-radius: 12px;
+        color: #326f9a;
+        line-height: 1.6;
+    }
+
+    .employee-empty,
+    .employee-message,
+    .employee-error {
+        padding: 20px;
+        border-radius: 12px;
+    }
+
+    .employee-error {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    @@media (max-width: 1100px) {
+        .employee-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @@media (max-width: 600px) {
+        .employee-stats {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>

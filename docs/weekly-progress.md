@@ -230,3 +230,44 @@ từ RabbitMQ và lưu thông báo vào PostgreSQL.
 - Sử dụng thiết kế GiaoDien/index.html đã thống nhất.
 - Kết nối các API tài liệu và thông báo.
 - Kiểm thử thao tác của nhân viên và trưởng phòng.
+
+
+## Tuần 6 – Xây dựng giao diện Blazor và tích hợp hệ thống
+
+**Ngày hoàn thành:** 27/12/2026
+
+### Công việc đã thực hiện
+
+- Triển khai Document.Web bằng Blazor trên Docker.
+- Xây dựng Dashboard Nhân viên và Trưởng phòng.
+- Kết nối giao diện với Document.Api và PostgreSQL.
+- Hiển thị danh sách tài liệu, tìm kiếm và lọc trạng thái.
+- Xây dựng chức năng tạo tài liệu và gửi phê duyệt.
+- Hiển thị thông tin chi tiết và lịch sử xử lý tài liệu.
+- Thực hiện phê duyệt và từ chối tài liệu trên website.
+- Áp dụng kiểm tra FIFO trong luồng xử lý tài liệu.
+- Xây dựng hai giao diện theo vai trò Nhân viên và Trưởng phòng.
+- Tích hợp trang thông báo từ RabbitMQ và Notification.Service.
+- Bổ sung chức năng đánh dấu thông báo đã đọc.
+- Hiển thị thông báo thành công tự ẩn sau 3 giây.
+
+### Kiểm thử
+
+- Website chạy tại http://localhost:5400.
+- Kiểm thử tạo và gửi tài liệu thành công.
+- Kiểm thử phê duyệt, từ chối và chuyển lượt FIFO.
+- Kiểm tra lịch sử tài liệu và thông báo.
+- Kiểm tra Dashboard và menu của hai vai trò.
+
+### Hạn chế hiện tại
+
+- Hai vai trò vẫn sử dụng tài khoản demo.
+- Chưa triển khai đăng nhập và phân quyền bảo mật thực tế.
+- FIFO đang dựa vào UpdatedAt và cần hoàn thiện xử lý đồng thời.
+- Chưa có cơ chế tự động cập nhật thông báo theo thời gian thực.
+
+### Công việc tiếp theo
+
+- Tuần 7: Đăng nhập, xác thực và phân quyền.
+- Tuần 8: Hoàn thiện FIFO và kiểm thử tích hợp.
+- Tuần 9: Hoàn thiện giao diện, README và báo cáo.

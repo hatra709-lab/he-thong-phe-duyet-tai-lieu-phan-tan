@@ -1,98 +1,148 @@
-.page {
-    position: relative;
+
+/* ========================================
+   DOCUMENTFLOW - MAIN LAYOUT
+   GIAO DIEN SANG - TUAN 6
+======================================== */
+
+.flow-page {
     display: flex;
-    flex-direction: column;
+    min-height: 100vh;
+    background: #f8fcff;
+    color: #263d56;
+    font-family: 'Segoe UI', Arial, sans-serif;
 }
 
-main {
+/* MENU BEN TRAI */
+
+.flow-sidebar {
+    width: 255px;
+    flex-shrink: 0;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    overflow-y: auto;
+
+    background: linear-gradient(
+        165deg,
+        #ffffff,
+        #f4fbff,
+        #f1fff9
+    );
+
+    border-right: 1px solid #dcecf6;
+}
+
+/* KHU VUC CHINH */
+
+.flow-main {
     flex: 1;
+    min-width: 0;
+    background: #f8fcff;
 }
 
-.sidebar {
-    background-image: linear-gradient(180deg, rgb(5, 39, 103) 0%, #3a0647 70%);
-}
+/* THANH TIEU DE */
 
-.top-row {
-    background-color: #f7f7f7;
-    border-bottom: 1px solid #d6d5d5;
-    justify-content: flex-end;
-    height: 3.5rem;
+.flow-topbar {
+    min-height: 76px;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+
+    padding: 15px 32px;
+
+    background: #ffffff;
+    border-bottom: 1px solid #e2eff8;
 }
 
-    .top-row ::deep a, .top-row ::deep .btn-link {
-        white-space: nowrap;
-        margin-left: 1.5rem;
-        text-decoration: none;
-    }
+.flow-location {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 
-    .top-row ::deep a:hover, .top-row ::deep .btn-link:hover {
-        text-decoration: underline;
-    }
-
-    .top-row ::deep a:first-child {
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-@media (max-width: 640.98px) {
-    .top-row {
-        justify-content: space-between;
-    }
-
-    .top-row ::deep a, .top-row ::deep .btn-link {
-        margin-left: 0;
-    }
+    font-size: 13px;
+    color: #71869a;
 }
 
-@media (min-width: 641px) {
-    .page {
-        flex-direction: row;
-    }
-
-    .sidebar {
-        width: 250px;
-        height: 100vh;
-        position: sticky;
-        top: 0;
-    }
-
-    .top-row {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-    }
-
-    .top-row.auth ::deep a:first-child {
-        flex: 1;
-        text-align: right;
-        width: 0;
-    }
-
-    .top-row, article {
-        padding-left: 2rem !important;
-        padding-right: 1.5rem !important;
-    }
+.flow-location strong {
+    color: #24527d;
 }
 
-#blazor-error-ui {
-    color-scheme: light only;
-    background: lightyellow;
-    bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
-    box-sizing: border-box;
-    display: none;
-    left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
-    position: fixed;
+.flow-separator {
+    color: #a4b6c6;
+}
+
+.flow-topbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.flow-demo-badge {
+    padding: 7px 12px;
+    border-radius: 20px;
+
+    background: #e6fff2;
+    color: #087b69;
+
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.flow-company {
+    color: #6b8197;
+    font-size: 12px;
+}
+
+/* NOI DUNG TRANG */
+
+.flow-content {
     width: 100%;
-    z-index: 1000;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 28px 32px 50px;
 }
 
-    #blazor-error-ui .dismiss {
-        cursor: pointer;
-        position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
+/* MAN HINH NHO */
+
+@media (max-width: 900px) {
+    .flow-sidebar {
+        width: 220px;
     }
+
+    .flow-content {
+        padding: 24px 20px;
+    }
+
+    .flow-topbar {
+        padding: 15px 20px;
+    }
+}
+
+/* DIEN THOAI */
+
+@media (max-width: 700px) {
+    .flow-page {
+        flex-direction: column;
+    }
+
+    .flow-sidebar {
+        width: 100%;
+        height: auto;
+        position: static;
+        border-right: none;
+        border-bottom: 1px solid #dcecf6;
+    }
+
+    .flow-topbar {
+        flex-wrap: wrap;
+    }
+
+    .flow-content {
+        padding: 18px 14px;
+    }
+
+    .flow-company {
+        display: none;
+    }
+}

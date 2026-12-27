@@ -2,6 +2,21 @@ using Document.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
+
+ // ========================================
+ // TUAN 6: KET NOI DOCUMENT.WEB VOI API
+ // ========================================
+
+builder.Services.AddHttpClient("DocumentApi", client =>
+{
+    var baseUrl = builder.Configuration["DocumentApi:BaseUrl"]
+        ?? throw new InvalidOperationException(
+            "Chua cau hinh DocumentApi:BaseUrl.");
+
+    client.BaseAddress = new Uri(
+        baseUrl.TrimEnd('/') + "/");
+});
+
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

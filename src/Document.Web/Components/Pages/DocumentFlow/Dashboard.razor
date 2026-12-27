@@ -1,0 +1,432 @@
+
+@page "/dashboard"
+@page "/manager/dashboard"
+@rendermode InteractiveServer
+
+@using System.Net.Http.Json
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Tổng quan Trưởng phòng - DocumentFlow</PageTitle>
+
+<div class="manager-dashboard">
+
+    <div class="manager-heading">
+        <div>
+            <h1>Tổng quan Trưởng phòng</h1>
+            <p>
+                Xin chào, Trần Văn Bình!
+                Theo dõi tài liệu và tiến độ phê duyệt.
+            </p>
+        </div>
+
+        <a class="manager-view-all"
+           href="/manager/documents">
+            Quản lý tài liệu →
+        </a>
+    </div>
+
+    @if (loading)
+    {
+        <div class="manager-notice">
+            Đang tải dữ liệu...
+        </div>
+    }
+    else if (errorMessage is not null)
+    {
+        <div class="manager-error">
+            @errorMessage
+        </div>
+    }
+    else
+    {
+        <div class="manager-stats">
+
+            <div class="manager-stat manager-blue">
+                <span>Tổng tài liệu</span>
+                <strong>@documents.Count</strong>
+            </div>
+
+            <div class="manager-stat manager-yellow">
+                <span>Chờ tôi phê duyệt</span>
+                <strong>@PendingDocuments.Count</strong>
+            </div>
+
+            <div class="manager-stat manager-green">
+                <span>Đã phê duyệt</span>
+                <strong>@CountStatus("Approved")</strong>
+            </div>
+
+            <div class="manager-stat manager-red">
+                <span>Đã từ chối</span>
+                <strong>@CountStatus("Rejected")</strong>
+            </div>
+
+        </div>
+
+        <div class="manager-panel">
+
+            <div class="manager-panel-heading">
+                <div>
+                    <h2>Hàng chờ phê duyệt của tôi</h2>
+                    <p>
+                        Tài liệu gửi trước được xử lý trước (FIFO).
+                    </p>
+                </div>
+
+                <button class="manager-refresh"
+                        @onclick="LoadAsync"
+                        disabled="@loading">
+                    Làm mới
+                </button>
+            </div>
+
+            @if (PendingDocuments.Count == 0)
+            {
+                <div class="manager-empty">
+                    Hiện không có tài liệu nào chờ phê duyệt.
+                </div>
+            }
+            else
+            {
+                <div class="manager-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>STT chờ</th>
+                                <th>Mã tài liệu</th>
+                                <th>Tên tài liệu</th>
+                                <th>Người gửi</th>
+                                <th>Trạng thái</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @for (int i = 0; i < PendingDocuments.Count; i++)
+                            {
+                                var doc = PendingDocuments[i];
+
+                                <tr>
+                                    <td>
+                                        <strong class="manager-position">
+                                            @(i + 1)
+                                        </strong>
+                                    </td>
+
+                                    <td>@doc.Id</td>
+
+                                    <td>@doc.Title</td>
+
+                                    <td>@doc.CreatedById</td>
+
+                                    <td>
+                                        @if (i == 0)
+                                        {
+                                            <span class="manager-ready">
+                                                Đến lượt
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="manager-waiting">
+                                                Đang chờ
+                                            </span>
+                                        }
+                                    </td>
+
+                                    <td>
+                                        <a class="manager-detail"
+                                           href="/manager/documents">
+                                            Xử lý tài liệu
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+        </div>
+
+        <div class="manager-info">
+            <strong>Nguyên tắc xử lý:</strong>
+            Trưởng phòng chỉ phê duyệt hoặc từ chối
+            tài liệu đứng đầu hàng chờ của mình.
+            Khi xử lý xong, tài liệu tiếp theo
+            tự động trở thành tài liệu được xử lý.
+        </div>
+    }
+
+</div>
+
+@code {
+    private const int ManagerId = 1;
+
+    private List<DocumentItem> documents = new();
+
+    private bool loading = true;
+    private string? errorMessage;
+
+    private List<DocumentItem> PendingDocuments =>
+        documents
+            .Where(d =>
+                d.Status == "Submitted" &&
+                d.ApproverId == ManagerId)
+            .OrderBy(d => d.UpdatedAt)
+            .ThenBy(d => d.Id)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        errorMessage = null;
+
+        try
+        {
+            var client =
+                HttpClientFactory.CreateClient("DocumentApi");
+
+            documents =
+                await client.GetFromJsonAsync<List<DocumentItem>>(
+                    "documents"
+                ) ?? new();
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException ||
+            ex is System.Text.Json.JsonException ||
+            ex is TaskCanceledException)
+        {
+            errorMessage =
+                "Không thể tải dữ liệu: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private int CountStatus(string status)
+    {
+        return documents.Count(d => d.Status == status);
+    }
+
+    public sealed class DocumentItem
+    {
+        public int Id { get; set; }
+
+        public string Title { get; set; } = "";
+
+        public int CreatedById { get; set; }
+
+        public int ApproverId { get; set; }
+
+        public string Status { get; set; } = "";
+
+        public DateTime UpdatedAt { get; set; }
+    }
+}
+
+<style>
+    .manager-dashboard {
+        color: #263d56;
+        font-family: 'Segoe UI', Arial, sans-serif;
+    }
+
+    .manager-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin: 20px 0 25px;
+    }
+
+    .manager-heading h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        color: #24527d;
+    }
+
+    .manager-heading p {
+        margin: 0;
+        color: #6b8197;
+    }
+
+    .manager-view-all {
+        padding: 12px 17px;
+        background: #317ef0;
+        color: white;
+        border-radius: 10px;
+        text-decoration: none;
+        font-weight: 700;
+    }
+
+    .manager-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+        margin-bottom: 25px;
+    }
+
+    .manager-stat {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 22px;
+        border-radius: 15px;
+    }
+
+    .manager-stat span {
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .manager-stat strong {
+        font-size: 31px;
+    }
+
+    .manager-blue {
+        background: #e9f4ff;
+        color: #2563eb;
+    }
+
+    .manager-yellow {
+        background: #fff3de;
+        color: #a76212;
+    }
+
+    .manager-green {
+        background: #e5f9f1;
+        color: #087b69;
+    }
+
+    .manager-red {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    .manager-panel {
+        background: white;
+        border: 1px solid #e1edf5;
+        border-radius: 16px;
+        overflow: hidden;
+    }
+
+    .manager-panel-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 15px;
+        padding: 21px;
+        background: #f4fbff;
+    }
+
+    .manager-panel-heading h2 {
+        margin: 0 0 7px;
+        font-size: 19px;
+        color: #2e5575;
+    }
+
+    .manager-panel-heading p {
+        margin: 0;
+        color: #6b8197;
+    }
+
+    .manager-refresh {
+        padding: 10px 16px;
+        background: white;
+        color: #256ce4;
+        border: 1px solid #cfdfec;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+
+    .manager-table-wrap {
+        overflow-x: auto;
+    }
+
+    .manager-dashboard table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .manager-dashboard th,
+    .manager-dashboard td {
+        padding: 15px;
+        text-align: left;
+        border-bottom: 1px solid #e1edf5;
+    }
+
+    .manager-dashboard th {
+        background: #f0f8ff;
+        color: #5d829c;
+        font-size: 12px;
+    }
+
+    .manager-position {
+        color: #2563eb;
+        font-size: 17px;
+    }
+
+    .manager-ready,
+    .manager-waiting {
+        display: inline-block;
+        padding: 7px 11px;
+        border-radius: 20px;
+        font-size: 12px;
+    }
+
+    .manager-ready {
+        background: #e5f9f1;
+        color: #087b69;
+    }
+
+    .manager-waiting {
+        background: #fff4dc;
+        color: #ab6417;
+    }
+
+    .manager-detail {
+        color: #256ce4;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+    .manager-info {
+        margin-top: 20px;
+        padding: 18px;
+        background: #eaf7ff;
+        color: #326f9a;
+        border-radius: 12px;
+        line-height: 1.6;
+    }
+
+    .manager-empty,
+    .manager-notice,
+    .manager-error {
+        padding: 22px;
+    }
+
+    .manager-error {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    @@media (max-width: 1100px) {
+        .manager-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @@media (max-width: 600px) {
+        .manager-stats {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>

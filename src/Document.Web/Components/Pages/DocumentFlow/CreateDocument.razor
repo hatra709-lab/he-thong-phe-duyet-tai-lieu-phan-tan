@@ -1,0 +1,467 @@
+
+@page "/create-document"
+@rendermode InteractiveServer
+
+@using System.Net.Http.Json
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Tạo tài liệu - DocumentFlow</PageTitle>
+
+<div class="create-page">
+
+    <div class="create-header">
+        <h1>Tạo tài liệu mới</h1>
+        <p>
+            Nhập thông tin tài liệu để lưu vào hệ thống.
+        </p>
+    </div>
+
+    <div class="create-card">
+
+        <div class="create-card-header">
+            <h2>Thông tin tài liệu</h2>
+            <span class="create-badge">Tạo bản nháp</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="create-toast" role="status">
+                <span class="create-toast-icon">✓</span>
+                <span>@successMessage</span>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="create-error">
+                @errorMessage
+            </div>
+        }
+
+        <div class="create-form">
+
+            <div class="create-field">
+                <label for="title">
+                    Tên tài liệu *
+                </label>
+
+                <input id="title"
+                       type="text"
+                       maxlength="200"
+                       placeholder="Ví dụ: Đề xuất mua máy tính"
+                       @bind="title" />
+            </div>
+
+            <div class="create-field">
+                <label for="documentType">
+                    Loại tài liệu *
+                </label>
+
+                <select id="documentType"
+                        @bind="documentType">
+
+                    <option value="PurchaseRequest">
+                        Đề xuất mua sắm
+                    </option>
+
+                    <option value="LeaveRequest">
+                        Đơn xin nghỉ phép
+                    </option>
+
+                    <option value="Report">
+                        Báo cáo công việc
+                    </option>
+
+                    <option value="Other">
+                        Tài liệu khác
+                    </option>
+
+                </select>
+            </div>
+
+            <div class="create-field">
+                <label for="content">
+                    Nội dung tài liệu *
+                </label>
+
+                <textarea id="content"
+                          rows="7"
+                          placeholder="Nhập nội dung tài liệu..."
+                          @bind="content">
+                </textarea>
+            </div>
+
+            <div class="create-info">
+                <div>
+                    <span>Người tạo</span>
+                    <strong>Nguyễn Văn An</strong>
+                </div>
+
+                <div>
+                    <span>Mã người tạo</span>
+                    <strong>2</strong>
+                </div>
+
+                <div>
+                    <span>Trạng thái khi tạo</span>
+                    <strong>Bản nháp</strong>
+                </div>
+            </div>
+
+            <div class="create-actions">
+
+                <a href="/documents"
+                   class="create-cancel">
+                    Quay lại
+                </a>
+
+                <button type="button"
+                        class="create-submit"
+                        disabled="@saving"
+                        @onclick="CreateAsync">
+
+                    @(saving ? "Đang lưu..." : "Tạo tài liệu")
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+@code {
+
+    private string title = "";
+    private string documentType = "PurchaseRequest";
+    private string content = "";
+
+    private bool saving;
+
+    private string? successMessage;
+    private int successToastToken = 0;
+    private string? errorMessage;
+
+    // Nhân viên mẫu đã được seed trong PostgreSQL.
+    private const int DemoEmployeeId = 2;
+
+    private async Task CreateAsync()
+    {
+        successMessage = null;
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            errorMessage = "Vui lòng nhập tên tài liệu.";
+            return;
+        }
+
+        if (title.Trim().Length > 200)
+        {
+            errorMessage = "Tên tài liệu không được quá 200 ký tự.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            errorMessage = "Vui lòng nhập nội dung tài liệu.";
+            return;
+        }
+
+        saving = true;
+
+        try
+        {
+            var client =
+                HttpClientFactory.CreateClient("DocumentApi");
+
+            var request = new
+            {
+                Title = title.Trim(),
+                DocumentType = documentType,
+                Content = content.Trim(),
+                CreatedById = DemoEmployeeId
+            };
+
+            using var response =
+                await client.PostAsJsonAsync("documents", request);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var message =
+                    await response.Content.ReadAsStringAsync();
+
+                errorMessage =
+                    $"Không tạo được tài liệu: {message}";
+
+                return;
+            }
+
+            
+            successMessage = "Tạo tài liệu thành công! Đã lưu bản nháp.";
+
+            // Tự động ẩn thông báo sau 3 giây
+            _ = HideSuccessToastAsync(++successToastToken);
+
+
+            title = "";
+            documentType = "PurchaseRequest";
+            content = "";
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException ||
+            ex is TaskCanceledException)
+        {
+            errorMessage =
+                "Không kết nối được Document.Api: " + ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task HideSuccessToastAsync(int token)
+    {
+        await Task.Delay(3000);
+
+        await InvokeAsync(() =>
+        {
+            if (successToastToken == token)
+            {
+                successMessage = null;
+                StateHasChanged();
+            }
+        });
+    }
+}
+
+<style>
+    .create-page {
+        color: #263d56;
+        font-family: 'Segoe UI', Arial, sans-serif;
+        max-width: 960px;
+        margin: 20px auto;
+    }
+
+    .create-header {
+        margin-bottom: 25px;
+    }
+
+    .create-header h1 {
+        color: #24527d;
+        font-size: 28px;
+        margin: 0 0 8px;
+    }
+
+    .create-header p {
+        color: #6b8197;
+        margin: 0;
+    }
+
+    .create-card {
+        background: white;
+        border: 1px solid #e1edf5;
+        border-radius: 18px;
+        overflow: hidden;
+    }
+
+    .create-card-header {
+        background: #f4fbff;
+        padding: 20px 25px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .create-card-header h2 {
+        margin: 0;
+        font-size: 19px;
+        color: #2e5575;
+    }
+
+    .create-badge {
+        background: #e5f2ff;
+        color: #256ce4;
+        padding: 7px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .create-form {
+        padding: 25px;
+    }
+
+    .create-field {
+        margin-bottom: 23px;
+    }
+
+    .create-field label {
+        display: block;
+        margin-bottom: 9px;
+        font-weight: 600;
+        font-size: 14px;
+    }
+
+    .create-field input,
+    .create-field select,
+    .create-field textarea {
+        width: 100%;
+        padding: 13px 15px;
+        border: 1px solid #cfdfec;
+        border-radius: 10px;
+        background: white;
+        color: #263d56;
+        font: inherit;
+        box-sizing: border-box;
+    }
+
+    .create-field textarea {
+        resize: vertical;
+    }
+
+    .create-field input:focus,
+    .create-field select:focus,
+    .create-field textarea:focus {
+        outline: 2px solid #a5ddff;
+        outline-offset: 1px;
+    }
+
+    .create-info {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        padding: 18px;
+        background: #f0f8ff;
+        border-radius: 12px;
+        margin-bottom: 24px;
+    }
+
+    .create-info div {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+    }
+
+    .create-info span {
+        color: #6b8197;
+        font-size: 12px;
+    }
+
+    .create-info strong {
+        font-size: 14px;
+    }
+
+    .create-actions {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 15px;
+    }
+
+    .create-cancel {
+        color: #647b94;
+        text-decoration: none;
+        font-weight: 600;
+    }
+
+    .create-submit {
+        background: #317ef0;
+        color: white;
+        border: none;
+        padding: 13px 23px;
+        border-radius: 10px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .create-submit:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .create-success {
+        margin: 20px 25px 0;
+        padding: 16px;
+        background: #e5f9f1;
+        color: #087b69;
+        border-radius: 10px;
+    }
+
+    .create-result-link {
+        margin-top: 10px;
+    }
+
+    .create-result-link a {
+        color: #256ce4;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+    .create-error {
+        margin: 20px 25px 0;
+        padding: 16px;
+        background: #fff0f0;
+        color: #ba5060;
+        border-radius: 10px;
+        overflow-wrap: anywhere;
+    }
+
+    @@media (max-width: 700px) {
+        .create-info {
+            grid-template-columns: 1fr;
+        }
+
+        .create-card-header {
+            flex-wrap: wrap;
+        }
+    }
+
+
+/* THONG BAO TAO TAI LIEU THANH CONG */
+
+.create-toast {
+    position: fixed;
+    top: 22px;
+    right: 22px;
+    z-index: 9999;
+
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    max-width: 380px;
+    padding: 15px 20px;
+
+    background: #e5f9f1;
+    color: #087b69;
+    border: 1px solid #b5e9d2;
+    border-radius: 12px;
+
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.12);
+
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.create-toast-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 28px;
+    height: 28px;
+
+    background: #20a47e;
+    color: white;
+    border-radius: 50%;
+
+    font-size: 17px;
+    flex-shrink: 0;
+}
+
+</style>

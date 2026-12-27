@@ -438,6 +438,26 @@ app.MapPost("/documents/{id:int}/approve", async (
 
     var now = DateTime.UtcNow;
 
+    // FIFO: Tai lieu gui truoc phai duoc duyet truoc.
+    var firstDocumentId = await db.Documents
+        .AsNoTracking()
+        .Where(d =>
+            d.Status == "Submitted" &&
+            d.ApproverId == request.ActorId)
+        .OrderBy(d => d.UpdatedAt)
+        .ThenBy(d => d.Id)
+        .Select(d => d.Id)
+        .FirstOrDefaultAsync();
+
+    if (firstDocumentId != id)
+    {
+        return Results.Conflict(new
+        {
+            message = "Tài liệu chưa đến lượt phê duyệt.",
+            firstDocumentId = firstDocumentId
+        });
+    }
+
     // 5. Bắt đầu transaction
     await using var transaction =
         await db.Database.BeginTransactionAsync();
@@ -585,6 +605,28 @@ app.MapPost("/documents/{id:int}/reject", async (
     }
 
     var now = DateTime.UtcNow;
+
+
+    // FIFO: Tai lieu gui truoc phai duoc xu ly truoc.
+    var firstDocumentId = await db.Documents
+        .AsNoTracking()
+        .Where(d =>
+            d.Status == "Submitted" &&
+            d.ApproverId == request.ActorId)
+        .OrderBy(d => d.UpdatedAt)
+        .ThenBy(d => d.Id)
+        .Select(d => d.Id)
+        .FirstOrDefaultAsync();
+
+    if (firstDocumentId != id)
+    {
+        return Results.Conflict(new
+        {
+            message = "Tài liệu chưa đến lượt xử lý.",
+            firstDocumentId = firstDocumentId
+        });
+    }
+
 
     // 6. Bắt đầu transaction
     await using var transaction =

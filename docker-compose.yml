@@ -76,6 +76,23 @@ services:
 
     restart: unless-stopped
 
+  web:
+    build:
+      context: .
+      dockerfile: src/Document.Web/Dockerfile
+
+    ports:
+      - "127.0.0.1:5400:8080"
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      DocumentApi__BaseUrl: http://api:5200
+
+    depends_on:
+      - api
+
+    restart: unless-stopped
 
   ef-tools:
     image: mcr.microsoft.com/dotnet/sdk:10.0

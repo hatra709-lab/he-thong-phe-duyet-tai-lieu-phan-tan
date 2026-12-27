@@ -1,0 +1,477 @@
+
+@page "/document-detail"
+@page "/document-detail/{Id:int}"
+@rendermode InteractiveServer
+
+@using System.Net
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Chi tiết tài liệu - DocumentFlow</PageTitle>
+
+<div class="detail-page">
+
+    <!-- TIEU DE -->
+    <div class="detail-heading">
+        <div>
+            <h1>Chi tiết tài liệu</h1>
+            <p>Thông tin và lịch sử phê duyệt tài liệu</p>
+        </div>
+
+        <a href="/documents" class="detail-back">
+            ← Danh sách tài liệu
+        </a>
+    </div>
+
+    <!-- TIM TAI LIEU THEO MA -->
+    <div class="detail-search">
+        <label for="documentId">Mã tài liệu</label>
+
+        <input id="documentId"
+               type="number"
+               min="1"
+               @bind="selectedId" />
+
+        <button @onclick="LoadSelectedAsync"
+                disabled="@loading">
+            Xem tài liệu
+        </button>
+    </div>
+
+    @if (loading)
+    {
+        <div class="detail-notice">
+            Đang tải thông tin tài liệu...
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="detail-error">
+            @errorMessage
+        </div>
+    }
+    else if (document is not null)
+    {
+        <div class="detail-grid">
+
+            <!-- THONG TIN TAI LIEU -->
+            <div class="detail-panel">
+
+                <div class="detail-panel-heading">
+                    <h2>@document.Title</h2>
+                    <span class="detail-code">
+                        Mã tài liệu: @document.Id
+                    </span>
+                </div>
+
+                <div class="detail-panel-body">
+
+                    <div class="detail-field">
+                        <label>Loại tài liệu</label>
+                        <strong>@document.DocumentType</strong>
+                    </div>
+
+                    <div class="detail-field">
+                        <label>Người tạo</label>
+                        <strong>@document.CreatedById</strong>
+                    </div>
+
+                    <div class="detail-field">
+                        <label>Người phê duyệt</label>
+                        <strong>@document.ApproverId</strong>
+                    </div>
+
+                    <div class="detail-field">
+                        <label>Trạng thái</label>
+                        <span class="@GetStatusClass(document.Status)">
+                            @GetStatusText(document.Status)
+                        </span>
+                    </div>
+
+                    <div class="detail-field">
+                        <label>Nội dung tài liệu</label>
+
+                        <div class="detail-content">
+                            @document.Content
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- LICH SU -->
+            <div class="detail-panel">
+
+                <div class="detail-panel-heading">
+                    <h2>Lịch sử xử lý</h2>
+                    <p>Các thao tác đã thực hiện</p>
+                </div>
+
+                <div class="detail-panel-body">
+
+                    @if (history.Count == 0)
+                    {
+                        <p>Chưa có lịch sử xử lý.</p>
+                    }
+                    else
+                    {
+                        <div class="detail-timeline">
+
+                            @foreach (var item in history
+                                .OrderByDescending(x => x.CreatedAt))
+                            {
+                                <div class="detail-event">
+
+                                    <strong>
+                                        @GetStatusText(item.Action)
+                                    </strong>
+
+                                    <span>
+                                        Người thực hiện: @item.PerformedById
+                                    </span>
+
+                                    @if (!string.IsNullOrWhiteSpace(item.Comment))
+                                    {
+                                        <p>@item.Comment</p>
+                                    }
+
+                                    <small>
+                                        @item.CreatedAt.ToString("dd/MM/yyyy HH:mm")
+                                    </small>
+
+                                </div>
+                            }
+
+                        </div>
+                    }
+
+                </div>
+            </div>
+
+        </div>
+    }
+    else
+    {
+        <div class="detail-notice">
+            Nhập mã tài liệu và nhấn "Xem tài liệu"
+            để hiển thị thông tin.
+        </div>
+    }
+
+</div>
+
+@code {
+
+    [Parameter]
+    public int? Id { get; set; }
+
+    private int selectedId = 1;
+
+    private bool loading = false;
+
+    private string? errorMessage;
+
+    private DocumentData? document;
+
+    private List<HistoryData> history = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id.HasValue && Id.Value > 0)
+        {
+            selectedId = Id.Value;
+            await LoadDocumentAsync(selectedId);
+        }
+    }
+
+    private async Task LoadSelectedAsync()
+    {
+        await LoadDocumentAsync(selectedId);
+    }
+
+    private async Task LoadDocumentAsync(int id)
+    {
+        if (id <= 0)
+        {
+            errorMessage = "Mã tài liệu phải lớn hơn 0.";
+            document = null;
+            history.Clear();
+            return;
+        }
+
+        loading = true;
+        errorMessage = null;
+        document = null;
+        history.Clear();
+
+        try
+        {
+            var client =
+                HttpClientFactory.CreateClient("DocumentApi");
+
+            using var response =
+                await client.GetAsync($"documents/{id}");
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                errorMessage = $"Không tìm thấy tài liệu {id}.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+
+            document = await response.Content
+                .ReadFromJsonAsync<DocumentData>();
+
+            if (document is null)
+            {
+                errorMessage = "Không đọc được dữ liệu tài liệu.";
+                return;
+            }
+
+            using var historyResponse =
+                await client.GetAsync($"documents/{id}/history");
+
+            historyResponse.EnsureSuccessStatusCode();
+
+            history = await historyResponse.Content
+                .ReadFromJsonAsync<List<HistoryData>>()
+                ?? new();
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException ||
+            ex is System.Text.Json.JsonException ||
+            ex is TaskCanceledException)
+        {
+            errorMessage = "Không thể tải thông tin: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private static string GetStatusText(string status) =>
+        status switch
+        {
+            "Draft" => "Bản nháp",
+            "Created" => "Đã tạo tài liệu",
+            "Submitted" => "Đã gửi phê duyệt",
+            "Approved" => "Đã phê duyệt",
+            "Rejected" => "Đã từ chối",
+            _ => status
+        };
+
+    private static string GetStatusClass(string status) =>
+        status switch
+        {
+            "Approved" => "detail-status approved",
+            "Submitted" => "detail-status submitted",
+            "Rejected" => "detail-status rejected",
+            _ => "detail-status draft"
+        };
+
+    public sealed class DocumentData
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = "";
+        public string DocumentType { get; set; } = "";
+        public string Content { get; set; } = "";
+        public int CreatedById { get; set; }
+        public int ApproverId { get; set; }
+        public string Status { get; set; } = "";
+    }
+
+    public sealed class HistoryData
+    {
+        public int Id { get; set; }
+        public int DocumentId { get; set; }
+        public int PerformedById { get; set; }
+        public string Action { get; set; } = "";
+        public string? Comment { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+}
+
+<style>
+    .detail-page {
+        color: #263d56;
+        font-family: 'Segoe UI', Arial, sans-serif;
+    }
+
+    .detail-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin: 20px 0 25px;
+    }
+
+    .detail-heading h1 {
+        color: #24527d;
+        font-size: 28px;
+        margin: 0 0 6px;
+    }
+
+    .detail-heading p {
+        color: #6b8197;
+        margin: 0;
+    }
+
+    .detail-back {
+        color: #256ce4;
+        text-decoration: none;
+        font-weight: 600;
+    }
+
+    .detail-search {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 18px;
+        margin-bottom: 22px;
+        background: white;
+        border: 1px solid #e1edf5;
+        border-radius: 14px;
+    }
+
+    .detail-search input {
+        width: 120px;
+        padding: 10px;
+        border: 1px solid #cfdfec;
+        border-radius: 9px;
+    }
+
+    .detail-search button {
+        padding: 11px 18px;
+        color: white;
+        background: #317ef0;
+        border: none;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+
+    .detail-search button:disabled {
+        opacity: 0.6;
+    }
+
+    .detail-grid {
+        display: grid;
+        grid-template-columns: 1.4fr 1fr;
+        gap: 20px;
+    }
+
+    .detail-panel {
+        background: white;
+        border: 1px solid #e1edf5;
+        border-radius: 17px;
+        overflow: hidden;
+    }
+
+    .detail-panel-heading {
+        padding: 20px;
+        background: #f4fbff;
+        border-bottom: 1px solid #e1edf5;
+    }
+
+    .detail-panel-heading h2 {
+        font-size: 18px;
+        margin: 0 0 7px;
+        color: #2e5575;
+    }
+
+    .detail-panel-heading p,
+    .detail-code {
+        font-size: 12px;
+        color: #6b8197;
+    }
+
+    .detail-panel-body {
+        padding: 22px;
+    }
+
+    .detail-field {
+        margin-bottom: 20px;
+    }
+
+    .detail-field label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 12px;
+        color: #6b8197;
+    }
+
+    .detail-content {
+        padding: 16px;
+        background: #f4fbff;
+        border-radius: 10px;
+        white-space: pre-wrap;
+    }
+
+    .detail-status {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 20px;
+    }
+
+    .detail-status.approved {
+        background: #e5f9f1;
+        color: #087b69;
+    }
+
+    .detail-status.submitted {
+        background: #fff4dc;
+        color: #ab6417;
+    }
+
+    .detail-status.rejected {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+
+    .detail-status.draft {
+        background: #edf5ff;
+        color: #5b7595;
+    }
+
+    .detail-timeline {
+        border-left: 2px solid #dbe4f0;
+        padding-left: 18px;
+    }
+
+    .detail-event {
+        display: grid;
+        gap: 6px;
+        padding: 0 0 24px 12px;
+        margin-bottom: 15px;
+        border-bottom: 1px solid #e1edf5;
+    }
+
+    .detail-event span,
+    .detail-event small {
+        color: #6b8197;
+        font-size: 12px;
+    }
+
+    .detail-event p {
+        margin: 0;
+    }
+
+    .detail-notice,
+    .detail-error {
+        padding: 18px;
+        border-radius: 12px;
+    }
+
+    .detail-notice {
+        background: #eaf7ff;
+        color: #326f9a;
+    }
+
+    .detail-error {
+        background: #fff0f0;
+        color: #ba5060;
+    }
+</style>

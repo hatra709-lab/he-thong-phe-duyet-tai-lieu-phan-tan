@@ -1,23 +1,81 @@
 ﻿@inherits LayoutComponentBase
+@inject NavigationManager Navigation
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<div class="flow-page">
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <!-- MENU BEN TRAI -->
+    
+    <aside class="flow-sidebar">
+        @if (IsManagerPage)
+        {
+            <ManagerNavMenu />
+        }
+        else
+        {
+            <NavMenu />
+        }
+    </aside>
 
-        <article class="content px-4">
+
+    <!-- NOI DUNG BEN PHAI -->
+    <main class="flow-main">
+
+        <!-- THANH TIEU DE -->
+        <header class="flow-topbar">
+
+            <div class="flow-location">
+                <span>Hệ thống nội bộ</span>
+                <span class="flow-separator">/</span>
+                <strong>DocumentFlow</strong>
+            </div>
+
+            <div class="flow-topbar-tools">
+                <span class="flow-demo-badge">
+                    BẢN DEMO · TUẦN 6
+                </span>
+
+                <span class="flow-company">
+                    ABC Company
+                </span>
+            </div>
+
+        </header>
+
+        <!-- NOI DUNG CAC TRANG BLAZOR -->
+        <article class="flow-content">
             @Body
         </article>
+
     </main>
+
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    Đã xảy ra lỗi trong ứng dụng.
+    <a href="." class="reload">Tải lại</a>
+    <span class="dismiss">✕</span>
 </div>
+
+
+@code {
+    private bool IsManagerPage
+    {
+        get
+        {
+            var path = Navigation
+                .ToBaseRelativePath(Navigation.Uri)
+                .Split('?', '#')[0]
+                .Trim('/');
+
+            return path.Equals(
+                    "dashboard",
+                    StringComparison.OrdinalIgnoreCase)
+                || path.Equals(
+                    "manager",
+                    StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(
+                    "manager/",
+                    StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

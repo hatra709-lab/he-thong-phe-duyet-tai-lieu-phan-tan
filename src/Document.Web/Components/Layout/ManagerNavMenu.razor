@@ -1,0 +1,180 @@
+
+@using Microsoft.AspNetCore.Components.Routing
+
+<div class="manager-menu">
+
+    <div class="manager-brand">
+        <div class="manager-logo">D</div>
+
+        <div>
+            <strong>DocumentFlow</strong>
+            <small>Không gian trưởng phòng</small>
+        </div>
+    </div>
+
+    <div class="manager-section-title">
+        QUẢN LÝ TÀI LIỆU
+    </div>
+
+    <nav class="manager-links">
+
+        <NavLink href="/manager/dashboard"
+                 Match="NavLinkMatch.All"
+                 class="manager-link">
+            <span>▦</span>
+            Tổng quan
+        </NavLink>
+
+        <NavLink href="/manager/documents"
+                 class="manager-link">
+            <span>▤</span>
+            Quản lý tài liệu
+        </NavLink>
+
+        <NavLink href="/document-detail"
+                 class="manager-link">
+            <span>◷</span>
+            Chi tiết & lịch sử
+        </NavLink>
+
+
+        <NavLink href="/manager/notifications"
+             class="manager-link">
+            <span>🔔</span>
+            Thông báo
+        </NavLink>
+
+    </nav>
+
+    <div class="manager-profile">
+        <div class="manager-avatar">B</div>
+
+        <div>
+            <strong>Trần Văn Bình</strong>
+            <small>Trưởng phòng Kinh doanh</small>
+        </div>
+    </div>
+
+</div>
+
+<style>
+    .manager-menu {
+        display: flex;
+        flex-direction: column;
+        min-height: 100%;
+        padding: 22px 15px;
+        box-sizing: border-box;
+        font-family: 'Segoe UI', Arial, sans-serif;
+        color: #263d56;
+    }
+
+    .manager-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 10px 28px;
+    }
+
+    .manager-logo {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 13px;
+        background: #317ef0;
+        color: white;
+        font-size: 23px;
+        font-weight: 800;
+    }
+
+    .manager-brand strong {
+        display: block;
+        font-size: 19px;
+        color: #24527d;
+    }
+
+    .manager-brand small {
+        display: block;
+        margin-top: 4px;
+        color: #7d91a4;
+        font-size: 11px;
+    }
+
+    .manager-section-title {
+        padding: 15px 12px 10px;
+        color: #8a9bad;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1px;
+    }
+
+    .manager-links {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+    }
+
+    .manager-link {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 15px;
+        border-radius: 11px;
+        color: #526d88;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        transition: background 0.2s;
+    }
+
+    .manager-link span {
+        font-size: 20px;
+        width: 23px;
+        text-align: center;
+    }
+
+    .manager-link:hover {
+        background: #edf6ff;
+        color: #2563eb;
+    }
+
+    .manager-link.active {
+        background: #e5f2ff;
+        color: #2563eb;
+        font-weight: 700;
+    }
+
+    .manager-profile {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        margin-top: auto;
+        padding: 20px 10px 5px;
+        border-top: 1px solid #e1edf5;
+    }
+
+    .manager-avatar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 39px;
+        height: 39px;
+        border-radius: 50%;
+        background: #d9f5e9;
+        color: #087b69;
+        font-weight: 800;
+    }
+
+    .manager-profile strong {
+        display: block;
+        font-size: 13px;
+    }
+
+    .manager-profile small {
+        display: block;
+        margin-top: 4px;
+        color: #7d91a4;
+        font-size: 11px;
+    }
+</style>
