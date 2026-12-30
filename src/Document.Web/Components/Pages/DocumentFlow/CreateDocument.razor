@@ -1,7 +1,10 @@
-
+@using System.Net.Http.Headers
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @page "/create-document"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Employee")]
 @rendermode InteractiveServer
-
 @using System.Net.Http.Json
 @inject IHttpClientFactory HttpClientFactory
 
@@ -133,7 +136,49 @@
 </div>
 
 @code {
+    
+private async Task<int> GetCurrentEmployeeIdAsync()
+{
+    var authState = await AuthenticationStateProvider
+        .GetAuthenticationStateAsync();
 
+    var user = authState.User;
+
+    var idText = user.FindFirst(
+        System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+    if (user.Identity?.IsAuthenticated != true ||
+        !user.IsInRole("Employee") ||
+        !int.TryParse(idText, out var userId))
+    {
+        throw new HttpRequestException(
+            "Tai khoan nhan vien khong hop le.");
+    }
+
+    return userId;
+}
+
+private async Task<HttpClient> CreateAuthorizedClientAsync()
+{
+    var authState = await AuthenticationStateProvider
+        .GetAuthenticationStateAsync();
+
+    var token = authState.User
+        .FindFirst("api_access_token")?.Value;
+
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        throw new HttpRequestException(
+            "Vui long dang nhap lai.");
+    }
+
+    var client = HttpClientFactory.CreateClient("DocumentApi");
+
+    client.DefaultRequestHeaders.Authorization =
+        new AuthenticationHeaderValue("Bearer", token);
+
+    return client;
+}
     private string title = "";
     private string documentType = "PurchaseRequest";
     private string content = "";
@@ -174,15 +219,14 @@
 
         try
         {
-            var client =
-                HttpClientFactory.CreateClient("DocumentApi");
+            var client = await CreateAuthorizedClientAsync();
 
             var request = new
             {
                 Title = title.Trim(),
                 DocumentType = documentType,
                 Content = content.Trim(),
-                CreatedById = DemoEmployeeId
+                CreatedById = await GetCurrentEmployeeIdAsync()
             };
 
             using var response =

@@ -1,4 +1,3 @@
-
 namespace Document.Api.Models;
 
 public class User
@@ -10,4 +9,9 @@ public class User
     public string Role { get; set; } = "Employee";
 
     public int DepartmentId { get; set; }
+
+    public string? Username { get; set; }
+
+    public string? PasswordHash { get; set; }
+
 }

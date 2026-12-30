@@ -3,7 +3,7 @@
 **Hệ thống quản lý và phê duyệt tài liệu**  
 *Đồ án học phần Phát triển ứng dụng phân tán*
 
-> **Tiến độ (27/12/2026):** Đã hoàn thành chức năng từ tuần 1 đến tuần 6. `Document.Web` (Blazor) đã kết nối API và PostgreSQL, có giao diện demo riêng cho Nhân viên / Trưởng phòng; đang chuẩn bị commit tuần 6. Xác thực và phân quyền bảo mật thực tế là công việc tiếp theo.
+> **Tiến độ (30/12/2026):** Đã hoàn thành và kiểm thử chức năng tuần 1–7. Tuần 7 bổ sung đăng nhập JWT, Cookie, phân quyền API và các trang Blazor, đăng xuất, kiểm tra điều hướng theo vai trò. Đã cập nhật tài liệu; **commit/push GitHub tuần 7 chưa thực hiện**. Tuần 8 tập trung hoàn thiện FIFO và kiểm thử tích hợp.
 
 ## 1. Giới thiệu
 
@@ -32,7 +32,8 @@ Draft ── Gửi phê duyệt ──> Submitted ── Duyệt ──> Approve
 | Message broker | RabbitMQ 4.2 | Truyền sự kiện bất đồng bộ |
 | Dịch vụ thông báo | .NET 10 Worker Service, RabbitMQ.Client, Npgsql | Nhận sự kiện và ghi thông báo |
 | Giao diện mẫu | HTML, CSS, JavaScript | Bản thiết kế tại `GiaoDien/index.html` |
-| Giao diện web | Blazor Web App (.NET 10) | Đã kết nối REST API, hiển thị dữ liệu thật và xử lý nghiệp vụ |
+| Giao diện web | Blazor Web App (.NET 10) | Kết nối REST API, đăng nhập và thao tác nghiệp vụ |
+| Xác thực/phân quyền | JWT Bearer (API), Cookie (Blazor), ASP.NET Core Authorization | Employee/Manager và kiểm tra danh tính người thao tác |
 | Triển khai | Docker, Docker Compose | Chạy các dịch vụ độc lập |
 
 ## 3. Kiến trúc
@@ -42,9 +43,9 @@ Draft ── Gửi phê duyệt ──> Submitted ── Duyệt ──> Approve
          |                          Mockup độc lập
          v
    [Document.Web - Blazor]
-   Nhân viên / Trưởng phòng (demo)
+   Cookie đăng nhập + giao diện Employee/Manager
          |
-         | HTTP REST qua Docker network
+         | HTTP REST + JWT Bearer qua Docker network
          v
    [Document.Api] --------------------> [RabbitMQ]
          |                                  |
@@ -64,17 +65,18 @@ Luồng nghiệp vụ đã chạy được từ API và giao diện Blazor:
 3. `Notification.Service` nhận sự kiện qua hàng đợi `notification.events` và lưu thông báo cho trưởng phòng.
 4. Trưởng phòng phê duyệt hoặc từ chối. API phát `DocumentApprovedEvent` hoặc `DocumentRejectedEvent`.
 5. Worker lưu thông báo cho người nhận tương ứng; website Blazor có thể đọc và đánh dấu thông báo đã đọc qua API.
-6. Trên giao diện demo, trưởng phòng chỉ thấy nút xử lý cho tài liệu đứng đầu hàng chờ của mình; API đã có bước kiểm tra FIFO theo `UpdatedAt` và `Id` (chưa bảo đảm an toàn khi có nhiều yêu cầu đồng thời).
+6. Trưởng phòng chỉ xử lý tài liệu đứng đầu hàng chờ của mình; API kiểm tra vai trò từ JWT, đồng thời kiểm tra FIFO theo `UpdatedAt` và `Id` (chưa bảo đảm an toàn khi có nhiều yêu cầu đồng thời).
+7. Người dùng đăng nhập qua `/login`; Web lưu phiên Cookie và gắn JWT khi gọi Document.Api. Endpoint tài liệu/thông báo kiểm tra quyền truy cập dựa vào danh tính đã xác thực.
 
 ## 4. Cấu trúc thư mục
 
 ```text
 DocumentApprovalSystem/
 ├── src/
-│   ├── Document.Api/          # Minimal API, EF Core, Publisher, migrations
+│   ├── Document.Api/          # Minimal API, EF Core, JWT, Publisher, migrations
 │   ├── Document.Contracts/    # Các lớp sự kiện dùng chung
 │   ├── Notification.Service/  # RabbitMQ Consumer / Worker
-│   └── Document.Web/          # Blazor: dashboard, tài liệu, chi tiết, thông báo
+│   └── Document.Web/          # Blazor: đăng nhập, phân quyền, dashboard, tài liệu, thông báo
 ├── GiaoDien/
 │   └── index.html             # Giao diện mẫu màu sáng
 ├── docs/
@@ -113,9 +115,22 @@ POSTGRES_PASSWORD=CHANGE_ME
 
 RABBITMQ_USER=docapp
 RABBITMQ_PASSWORD=CHANGE_ME
+
+# Tạo khóa Base64 ngẫu nhiên (ít nhất 32 byte; khuyến nghị 64 byte)
+JWT_SIGNING_KEY=REPLACE_WITH_RANDOM_BASE64_KEY
 ```
 
-**Không commit hoặc gửi `.env` chứa mật khẩu thật lên GitHub.** Tên dịch vụ bên trong Docker Compose là `postgres` và `rabbitmq`, không phải `localhost`.
+Tạo chuỗi ngẫu nhiên cho `JWT_SIGNING_KEY` trong PowerShell, rồi dán kết quả vào `.env` (chỉ cần thực hiện khi tạo/cấp lại khóa):
+
+```powershell
+$bytes = New-Object byte[] 64
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+[Convert]::ToBase64String($bytes)
+```
+
+`Document.Api` đọc `Jwt:SigningKey` qua cấu hình Compose (biến `.env` `JWT_SIGNING_KEY`); cùng với `Jwt:Issuer`, `Jwt:Audience` và thời hạn token. **Giữ khóa ký bí mật và ổn định**, nếu đổi khóa thì token đã cấp sẽ không còn hợp lệ.
+
+**Không commit hoặc gửi `.env`, mật khẩu hay khóa JWT thật lên GitHub.** Tên dịch vụ bên trong Docker Compose là `postgres` và `rabbitmq`, không phải `localhost`. Các tài khoản `employee2` và `manager1` đã được cấu hình mật khẩu hash trong database thử nghiệm; khi tạo database mới cần tạo/cập nhật mật khẩu hash tương ứng trước khi đăng nhập.
 
 ### 5.3. Khởi chạy các dịch vụ
 
@@ -139,9 +154,10 @@ Các dịch vụ cần xuất hiện:
 
 Địa chỉ truy cập từ máy Windows:
 
-- Website Blazor: <http://localhost:5400/employee/dashboard>
+- Trang đăng nhập: <http://localhost:5400/login>
+- Website Blazor sau đăng nhập: <http://localhost:5400/employee/dashboard> hoặc <http://localhost:5400/manager/dashboard>
 - API health: <http://localhost:5200/health>
-- Danh sách tài liệu: <http://localhost:5200/documents>
+- Danh sách tài liệu API: <http://localhost:5200/documents> (yêu cầu JWT Bearer)
 - RabbitMQ Management: <http://localhost:15672> (đăng nhập bằng tài khoản trong `.env`).
 
 ### 5.4. Migration trên cơ sở dữ liệu mới
@@ -152,7 +168,7 @@ Nếu chạy trên **database mới hoàn toàn**, cần áp dụng các migrati
 docker compose run --rm ef-tools sh -c 'dotnet tool install --global dotnet-ef --version 10.0.4 && export PATH="$PATH:/root/.dotnet/tools" && dotnet restore src/Document.Api/Document.Api.csproj --force && dotnet ef database update --project src/Document.Api/Document.Api.csproj --startup-project src/Document.Api/Document.Api.csproj'
 ```
 
-Các migration hiện có gồm `InitialCreate` và `AddNotificationEventId` (bổ sung `EventId` cùng chỉ mục chống trùng). Nếu database đã được cập nhật, không cần tạo migration mới.
+Các migration bao gồm `InitialCreate`, `AddNotificationEventId` (chống trùng thông báo) và migration tuần 7 `AddUserCredentials` (thêm `Username`, `PasswordHash` cho người dùng). Nếu database đã được cập nhật, không cần tạo migration mới. **Migration không tự tạo mật khẩu đăng nhập**: với database mới, cần thiết lập username/hash cho tài khoản mẫu bằng công cụ hoặc quy trình tạo hash của dự án.
 
 **Không sử dụng `docker compose down -v`** khi muốn giữ nguyên dữ liệu PostgreSQL/RabbitMQ.
 
@@ -169,22 +185,26 @@ docker compose logs --tail 50 notification-service
 docker compose down
 ```
 
-### 5.6. Mở giao diện Blazor đã kết nối API
+### 5.6. Đăng nhập và mở giao diện Blazor
 
-Sau khi các container đã chạy, mở các trang bằng trình duyệt Windows:
+1. Mở <http://localhost:5400/login>.
+2. Đăng nhập bằng tài khoản đã cấu hình trong PostgreSQL: `employee2` (Employee, ID 2) hoặc `manager1` (Manager, ID 1). Mật khẩu là giá trị đã thiết lập khi tạo hash; không ghi mật khẩu thật trong README.
+3. Sau khi đăng nhập, hệ thống chuyển tới Dashboard tương ứng. Sử dụng nút **Đăng xuất** để kết thúc phiên.
 
 | Giao diện | Đường dẫn | Chức năng |
 |---|---|---|
-| Nhân viên – Tổng quan | <http://localhost:5400/employee/dashboard> | Thống kê tài liệu cá nhân, vị trí chờ xử lý |
+| Trang đăng nhập | <http://localhost:5400/login> | Xác thực người dùng |
+| Nhân viên – Tổng quan | <http://localhost:5400/employee/dashboard> | Thống kê tài liệu cá nhân |
 | Nhân viên – Tài liệu | <http://localhost:5400/documents> | Xem, tìm kiếm, lọc và gửi bản nháp |
-| Nhân viên – Tạo tài liệu | <http://localhost:5400/create-document> | Tạo tài liệu mới trong PostgreSQL |
-| Nhân viên – Thông báo | <http://localhost:5400/employee/notifications> | Xem, đánh dấu đã đọc |
+| Nhân viên – Tạo tài liệu | <http://localhost:5400/create-document> | Tạo tài liệu trong PostgreSQL |
+| Nhân viên – Chi tiết/lịch sử | <http://localhost:5400/document-detail/1> | Xem tài liệu có mã `1` (ví dụ) |
+| Nhân viên – Thông báo | <http://localhost:5400/employee/notifications> | Xem và đánh dấu đã đọc |
 | Trưởng phòng – Tổng quan | <http://localhost:5400/manager/dashboard> | Thống kê và hàng chờ FIFO |
-| Trưởng phòng – Quản lý tài liệu | <http://localhost:5400/manager/documents> | Xem và phê duyệt / từ chối tài liệu đến lượt |
-| Trưởng phòng – Thông báo | <http://localhost:5400/manager/notifications> | Xem thông báo tài liệu được gửi đến |
-| Chi tiết & lịch sử (đang dùng chung) | <http://localhost:5400/document-detail> | Xem thông tin và lịch sử theo mã tài liệu |
+| Trưởng phòng – Quản lý tài liệu | <http://localhost:5400/manager/documents> | Phê duyệt/từ chối tài liệu đến lượt |
+| Trưởng phòng – Chi tiết/lịch sử | <http://localhost:5400/manager/document-detail/1> | Xem tài liệu có mã `1` (ví dụ) |
+| Trưởng phòng – Thông báo | <http://localhost:5400/manager/notifications> | Xem và đánh dấu đã đọc |
 
-Hai giao diện hiện là **demo theo đường dẫn**, với tài khoản mẫu nhân viên ID `2` và trưởng phòng ID `1`. Chưa có đăng nhập thật, không xem đây là cơ chế bảo mật hay phân quyền truy cập.
+`AuthorizeRouteView`, thuộc tính `[Authorize]`, kiểm tra URL theo vai trò và quyền trên `Document.Api` giúp hạn chế truy cập trái phép. **Không chỉ dựa vào việc ẩn menu hoặc đường dẫn.** Một số vị trí thống kê/hiển thị ở Web vẫn tham chiếu ID demo `1`/`2`; phần này cần tổng quát hóa nếu mở rộng số lượng người dùng.
 
 ### 5.7. Mở giao diện HTML mẫu
 
@@ -198,6 +218,8 @@ Start-Process .\GiaoDien\index.html
 
 ### 6.1. Tài liệu
 
+> Các endpoint nghiệp vụ bên dưới cần JWT hợp lệ; quyền truy cập cụ thể tùy vai trò.
+
 | Phương thức | Endpoint | Chức năng |
 |---|---|---|
 | GET | `/health` | Kiểm tra API |
@@ -209,52 +231,72 @@ Start-Process .\GiaoDien\index.html
 | POST | `/documents/{id}/reject` | Trưởng phòng từ chối kèm lý do |
 | GET | `/documents/{id}/history` | Xem lịch sử xử lý |
 
-Ví dụ tạo tài liệu trong PowerShell:
+### 6.1.1. Đăng nhập JWT và gọi API từ PowerShell
+
+API nghiệp vụ sau tuần 7 yêu cầu `Authorization: Bearer <JWT>`. Ví dụ đăng nhập tài khoản Nhân viên rồi tạo/gửi tài liệu:
 
 ```powershell
+$password = Read-Host "Mat khau employee2"
+$loginBody = @{ username = "employee2"; password = $password } | ConvertTo-Json
+$login = Invoke-RestMethod -Uri "http://localhost:5200/auth/login" -Method Post -ContentType "application/json" -Body $loginBody
+$headers = @{ Authorization = "Bearer $($login.accessToken)" }
+
+# Kiểm tra danh tính đang đăng nhập
+Invoke-RestMethod -Uri "http://localhost:5200/auth/me" -Headers $headers
+
+# Nhân viên tạo tài liệu
 $body = @{
     title = "De xuat mua thiet bi"
     documentType = "PurchaseRequest"
     content = "De xuat bo sung thiet bi van phong"
     createdById = 2
 } | ConvertTo-Json
-
-$doc = Invoke-RestMethod -Uri "http://localhost:5200/documents" -Method Post -ContentType "application/json" -Body $body
+$doc = Invoke-RestMethod -Uri "http://localhost:5200/documents" -Method Post -Headers $headers -ContentType "application/json" -Body $body
 $doc | Select-Object Id, Title, Status, CreatedById, ApproverId
+
+# Gửi tài liệu chờ phê duyệt
+$submitBody = @{ actorId = 2 } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:5200/documents/$($doc.id)/submit" -Method Post -Headers $headers -ContentType "application/json" -Body $submitBody
 ```
 
-Gửi phê duyệt:
+Tài khoản `manager1` dùng để kiểm tra quyền phê duyệt/từ chối. Dù body có chứa `actorId` hay query có `userId`, API vẫn đối chiếu với danh tính được ký trong JWT.
 
-```powershell
-$body = @{ actorId = 2 } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://localhost:5200/documents/$($doc.id)/submit" -Method Post -ContentType "application/json" -Body $body
-```
+**Không đưa mật khẩu hoặc access token thật vào ảnh minh chứng, commit hay log công khai.**
 
-### 6.2. Thông báo (tuần 5)
+### 6.2. Thông báo (tuần 5, đã bảo vệ bằng JWT ở tuần 7)
 
 | Phương thức | Endpoint | Chức năng |
 |---|---|---|
 | GET | `/notifications?userId=2` | Lấy thông báo theo người nhận |
-| GET | `/notifications/unread-count?userId=2` | Đếm thông báo chưa đọc |
 | POST | `/notifications/{id}/read?userId=2` | Đánh dấu một thông báo đã đọc |
 
-Ví dụ:
+Ví dụ sau khi đã thực hiện đăng nhập `employee2` và có `$headers` ở mục 6.1.1:
 
 ```powershell
-Invoke-RestMethod "http://localhost:5200/notifications?userId=2"
-Invoke-RestMethod "http://localhost:5200/notifications/unread-count?userId=2"
+Invoke-RestMethod -Uri "http://localhost:5200/notifications?userId=2" -Headers $headers
 ```
 
-API hiện dùng ID người dùng mẫu (`actorId`, `userId`) để mô phỏng vai trò; **chưa có hệ thống đăng nhập và xác thực bảo mật thực tế**.
+Số lượng chưa đọc được tính từ danh sách thông báo ở giao diện. Nhật ký tuần 5 có ghi endpoint `/notifications/unread-count`; cần kiểm tra lại endpoint này trong phiên bản API đang chạy trước khi dùng độc lập. API hiện đối chiếu `userId` với claim trong JWT, không coi ID do client gửi là bằng chứng xác thực.
 
 ### 6.3. FIFO và thao tác trên website (tuần 6)
 
 - Tài liệu mới tạo ở trạng thái `Draft`, chỉ tham gia hàng chờ sau khi `submit` thành công.
 - Hàng chờ của **mỗi trưởng phòng** được sắp theo thời điểm cập nhật lúc gửi (`UpdatedAt` tăng dần), sau đó theo `Id` để phân định trường hợp trùng thời gian.
-- Trong bản demo, chỉ tài liệu đầu hàng chờ có nút Phê duyệt / Từ chối; API cũng kiểm tra tài liệu đầu hàng chờ trước khi xử lý.
+- Chỉ tài liệu đầu hàng chờ có nút Phê duyệt / Từ chối; API còn kiểm tra vai trò Manager và thứ tự hàng chờ trước khi xử lý.
 - Khi tài liệu đầu được xử lý, các tài liệu còn chờ được tính lại vị trí. **Mã `Id` không thay đổi**.
 - Tại `/documents`, danh sách mã tài liệu được hiển thị tăng dần; đây là thứ tự mã tài liệu, không phải thứ tự gửi phê duyệt.
 - Để bảo đảm FIFO chính xác và an toàn về sau, cần lưu riêng `SubmittedAt` và kiểm soát các yêu cầu xử lý đồng thời ở backend.
+
+### 6.4. Xác thực và phân quyền (tuần 7)
+
+- `POST /auth/login` kiểm tra `Username` và mật khẩu hash trong PostgreSQL, trả về JWT có các claim `sub` (UserId), `name` và `role`.
+- `GET /auth/me` chỉ cho phép token hợp lệ, trả về thông tin người dùng.
+- Chính sách `EmployeeOnly` giới hạn tạo và gửi tài liệu; `ManagerOnly` giới hạn duyệt/từ chối.
+- Endpoint đọc tài liệu, lịch sử và thông báo yêu cầu xác thực; Nhân viên chỉ được xem tài liệu của mình, API thông báo chỉ trả dữ liệu cho đúng `userId` đăng nhập.
+- Khi duyệt, API đối chiếu cả vai trò và người phê duyệt được giao; không tin trực tiếp `ActorId` trong request.
+- Web dùng Cookie để duy trì phiên; Blazor lấy JWT từ phiên để gửi tới API qua `Authorization: Bearer`.
+- Website có `POST /account/login`, `POST /account/logout` và phân quyền giao diện bằng `[Authorize]`, `AuthorizeRouteView` cùng kiểm tra tiền tố đường dẫn `/employee/`, `/manager/`.
+- Đã thử trực tiếp URL sai vai trò và điều hướng trên sidebar; kết quả chuyển về Dashboard đúng người đang đăng nhập.
 
 ## 7. RabbitMQ và Notification.Service
 
@@ -290,11 +332,21 @@ Worker sử dụng ACK sau khi xử lý. `EventId` cùng chỉ mục unique tron
 - Kiểm tra Dashboard riêng cho hai vai trò, tìm kiếm / lọc, lịch sử, trang thông báo và menu tương ứng.
 - Thông báo từ RabbitMQ được truy vấn qua API trên Blazor; đánh dấu đã đọc từ giao diện.
 
-Các kết quả được kiểm tra từ PowerShell, log Docker, RabbitMQ Management, truy vấn PostgreSQL và trình duyệt. Chi tiết theo tuần xem `docs/weekly-progress.md`. Đây là kiểm thử luồng demo; chưa thay thế kiểm thử phân quyền/bảo mật hoặc kiểm thử đồng thời.
+**Bổ sung kiểm thử tuần 7 (30/12/2026):**
+
+- Đăng nhập `employee2`/`manager1`, lấy JWT, truy vấn `GET /auth/me`.
+- Thử API thiếu token (`401`), sai vai trò (`403`), sai người thao tác, truy cập tài liệu hoặc thông báo không thuộc quyền.
+- Kiểm tra Cookie đăng nhập/đăng xuất và điều hướng Dashboard theo vai trò.
+- Kiểm tra Nhân viên tạo/gửi tài liệu, xem chi tiết/lịch sử, thông báo và đánh dấu đã đọc.
+- Kiểm tra Trưởng phòng quản lý/phê duyệt/từ chối, xem chi tiết/lịch sử và thông báo.
+- Thử mở URL của vai trò khác trực tiếp trên trình duyệt; chuyển hướng đúng Dashboard.
+- Sửa và kiểm thử các liên kết ở sidebar Trưởng phòng; không chuyển nhầm sang giao diện Nhân viên.
+
+Các kết quả được kiểm tra qua PowerShell, log Docker, RabbitMQ Management, PostgreSQL và trình duyệt. Xem nhật ký tại `docs/weekly-progress.md`. **Chưa thực hiện kiểm thử chịu tải, bảo mật chuyên sâu hoặc các tình huống FIFO đồng thời của tuần 8.**
 
 ## 9. Nhật ký phát triển theo từng tuần
 
-> **Quy ước tiến độ:** Tuần 1–6 là các công việc đã triển khai trong quá trình thực hành. Tuần 6 đã hoàn thành phần chức năng và đang chuẩn bị commit/push GitHub. Tuần 7–9 là kế hoạch, chưa đánh dấu là đã hoàn thành.
+> **Quy ước tiến độ:** Tuần 1–7 đã triển khai và kiểm thử các chức năng theo từng mốc. Tài liệu tuần 7 được cập nhật ngày 30/12/2026 nhưng **chưa commit/push tuần 7**. Tuần 8–9 là kế hoạch tiếp theo.
 
 ### 9.1. Tổng quan tiến độ
 
@@ -305,8 +357,8 @@ Các kết quả được kiểm tra từ PowerShell, log Docker, RabbitMQ Manag
 | **Tuần 3** | Nghiệp vụ tạo/gửi/phê duyệt/từ chối và lịch sử | Hoàn thành |
 | **Tuần 4** | RabbitMQ Publisher, sự kiện tài liệu, giao diện HTML mẫu | Hoàn thành |
 | **Tuần 5** | Notification.Service, lưu thông báo, chống ghi trùng | Hoàn thành |
-| **Tuần 6** | Blazor, hai giao diện demo, thông báo và hàng chờ FIFO | Hoàn thành chức năng; chuẩn bị commit |
-| **Tuần 7** | Đăng nhập, xác thực, phân quyền thực tế | Dự kiến |
+| **Tuần 6** | Blazor, hai giao diện demo, thông báo và hàng chờ FIFO | Hoàn thành |
+| **Tuần 7** | JWT, Cookie, đăng xuất, phân quyền API/Web và điều hướng theo vai trò | Hoàn thành chức năng; chuẩn bị commit |
 | **Tuần 8** | Hoàn thiện FIFO, kiểm thử tích hợp và độ tin cậy | Dự kiến |
 | **Tuần 9** | Hoàn thiện sản phẩm, README, báo cáo và demo | Dự kiến |
 
@@ -417,21 +469,32 @@ Các kết quả được kiểm tra từ PowerShell, log Docker, RabbitMQ Manag
 
 **Giới hạn của bản tuần 6:** Nhân viên mẫu có ID `2`, trưởng phòng mẫu có ID `1`; lựa chọn giao diện dựa vào đường dẫn, **không phải đăng nhập hoặc phân quyền bảo mật thực tế**. Trang chi tiết đang dùng chung; thông báo không tự đẩy theo thời gian thực.
 
-**Trạng thái:** Hoàn thành phần chức năng; cập nhật README và chuẩn bị commit/push tuần 6.
+**Trạng thái:** Hoàn thành các chức năng của tuần 6 (những giới hạn nêu trên phản ánh đúng tình trạng tại ngày 27/12/2026).
 
-### 9.8. Tuần 7 – Đăng nhập, xác thực và phân quyền (dự kiến)
+### 9.8. Tuần 7 – Đăng nhập, xác thực và phân quyền (đã hoàn thành chức năng)
 
-**Mục tiêu:** Thay tài khoản mẫu bằng danh tính đăng nhập thực tế.
+**Ngày kiểm thử hoàn thành:** 30/12/2026.
 
-**Kế hoạch:**
+**Mục tiêu:** Thay cơ chế phân biệt vai trò bằng URL demo sang đăng nhập thực tế, kiểm tra vai trò ở cả API và giao diện.
 
-- Xây dựng trang đăng nhập và quản lý phiên người dùng.
-- Xác thực vai trò Employee/Manager và phòng ban liên quan.
-- Chỉ cho nhân viên tạo, gửi và truy cập tài liệu thuộc quyền của mình; trưởng phòng có quyền xử lý tài liệu được giao.
-- Ẩn/hiển thị menu, nút thao tác theo quyền **và đồng thời kiểm tra quyền ở API**.
-- Loại bỏ việc tin vào các giá trị `actorId`/`userId` do trình duyệt tự cung cấp để xác định quyền.
+**Công việc đã thực hiện:**
 
-**Trạng thái:** Dự kiến, chưa triển khai.
+- Bổ sung `Username`, `PasswordHash`, migration `AddUserCredentials` và tạo hash mật khẩu bằng `PasswordHasher`.
+- Thiết lập tài khoản thử nghiệm `employee2` (ID 2) và `manager1` (ID 1) với mật khẩu hash trong PostgreSQL.
+- Cấu hình JWT Bearer (issuer, audience, signing key, expiry); tạo API `POST /auth/login`, `GET /auth/me`.
+- Thiết lập `EmployeeOnly`/`ManagerOnly`, yêu cầu JWT cho các API tài liệu và thông báo; đối chiếu `ActorId`/`userId` với claim từ token.
+- Tạo trang `/login` và Cookie phiên trong Blazor, gửi JWT Bearer từ Web sang Document.Api.
+- Bổ sung đăng xuất, chống giả mạo yêu cầu đăng xuất bằng antiforgery, xóa Cookie.
+- Dùng `[Authorize]`, `AuthorizeRouteView` và kiểm tra đường dẫn theo vai trò để bảo vệ giao diện.
+- Sửa các trang danh sách, chi tiết/lịch sử, thông báo và sidebar để có đường dẫn riêng cho Trưởng phòng; giữ nguyên chức năng nghiệp vụ và giao diện sáng.
+
+**Kết quả kiểm thử:** Đăng nhập/đăng xuất thành công, các thao tác nghiệp vụ hoạt động trên hai vai trò; API từ chối request không có token hoặc sai vai trò; thử truy cập trực tiếp URL sai vai trò và kiểm thử menu không còn chuyển nhầm Dashboard/giao diện.
+
+**Vấn đề đã xử lý:** Lỗi `401` ở Blazor do chưa gắn JWT; lỗi gọi đệ quy `CreateAuthorizedClientAsync()`; lỗi trang Thông báo; lỗi chuyển nhầm trang chi tiết/lịch sử và thông báo của Trưởng phòng.
+
+**Giới hạn:** FIFO đồng thời và `SubmittedAt` chưa được hoàn thiện; một số thống kê/điều kiện hiển thị còn dựa vào ID demo `1`/`2`, cần tổng quát hóa khi bổ sung thêm tài khoản; thông báo chưa cập nhật đẩy theo thời gian thực.
+
+**Trạng thái:** Hoàn thành và đã kiểm thử chức năng; tài liệu cập nhật, **chưa commit/push GitHub tuần 7**.
 
 ### 9.9. Tuần 8 – Hoàn thiện FIFO và kiểm thử tích hợp (dự kiến)
 
@@ -465,12 +528,13 @@ Các kết quả được kiểm tra từ PowerShell, log Docker, RabbitMQ Manag
 ## 10. Hạn chế và kế hoạch cải tiến
 
 - `GiaoDien/index.html` vẫn là mockup độc lập; giao diện thực tế là `Document.Web` đã kết nối API.
-- Chưa có đăng nhập, xác thực và phân quyền bảo mật theo token/phiên. Hiện các trang theo vai trò chỉ là **demo theo đường dẫn**, API sử dụng ID mẫu.
+- Đã có đăng nhập JWT ở API và Cookie ở Web, phân quyền Employee/Manager. Tuy nhiên một số thống kê/điều kiện hiển thị trong Blazor vẫn gắn với ID demo `1`/`2` và cần tổng quát hóa cho nhiều tài khoản; chưa kiểm thử bảo mật chuyên sâu.
 - FIFO hiện tạm dựa vào `UpdatedAt` và bước kiểm tra thứ tự trước transaction; chưa có `SubmittedAt` riêng và chưa bảo đảm tính nguyên tử khi nhiều yêu cầu xử lý đồng thời.
 - Dashboard và trang thông báo đang tải dữ liệu theo yêu cầu; chưa có cập nhật đẩy thời gian thực trên Blazor.
 - Chưa có Dead Letter Queue để lưu thông điệp hỏng.
 - Publisher phát sự kiện sau commit database nên chưa bảo đảm tuyệt đối trước lỗi RabbitMQ; có thể nghiên cứu Transactional Outbox.
 - Cần tiếp tục kiểm thử tình huống dừng/khởi động lại các dịch vụ và độ tin cậy của hàng đợi.
+- Bản chạy thử sử dụng HTTP ở `localhost`; trước khi đưa lên môi trường thật cần HTTPS, Cookie Secure, quản lý khóa bí mật, thời hạn phiên và kiểm thử bảo mật kỹ hơn.
 
 ## 11. Tài liệu tham khảo trong repository
 

@@ -1,0 +1,191 @@
+
+@page "/login"
+@layout LoginLayout
+@using Document.Web.Components.Layout
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components
+
+<PageTitle>Đăng nhập - DocumentFlow</PageTitle>
+
+<div class="login-card">
+    <div class="login-logo">D</div>
+
+    <h1>DocumentFlow</h1>
+    <p class="login-description">
+        Hệ thống quản lý và phê duyệt tài liệu nội bộ
+    </p>
+
+    <h2>Đăng nhập</h2>
+    <p class="login-hint">
+        Vui lòng nhập thông tin tài khoản của bạn.
+    </p>
+
+    @if (Error == "invalid")
+    {
+        <div class="login-error">
+            Tên đăng nhập hoặc mật khẩu không chính xác.
+        </div>
+    }
+
+    @if (Error == "server")
+    {
+        <div class="login-error">
+            Không thể kết nối máy chủ đăng nhập.
+            Vui lòng thử lại.
+        </div>
+    }
+
+    <form method="post" action="/account/login">
+        <AntiforgeryToken />
+
+        <div class="login-field">
+            <label for="username">Tên đăng nhập</label>
+            <input id="username"
+                   name="username"
+                   type="text"
+                   placeholder="Nhập tên đăng nhập"
+                   autocomplete="username"
+                   required />
+        </div>
+
+        <div class="login-field">
+            <label for="password">Mật khẩu</label>
+            <input id="password"
+                   name="password"
+                   type="password"
+                   placeholder="Nhập mật khẩu"
+                   autocomplete="current-password"
+                   required />
+        </div>
+
+        <button type="submit" class="login-button">
+            Đăng nhập
+        </button>
+    </form>
+
+    <div class="login-footer">
+        Document Approval System
+        <br />
+        Phát triển ứng dụng phân tán
+    </div>
+</div>
+
+<style>
+    .login-card {
+        width: 100%;
+        max-width: 420px;
+        background: white;
+        padding: 40px 36px;
+        border-radius: 20px;
+        box-shadow: 0 12px 36px rgba(33, 88, 150, 0.10);
+        text-align: center;
+    }
+
+    .login-logo {
+        width: 56px;
+        height: 56px;
+        display: grid;
+        place-items: center;
+        margin: 0 auto 16px;
+        border-radius: 15px;
+        background: #2563eb;
+        color: white;
+        font-size: 30px;
+        font-weight: 800;
+    }
+
+    .login-card h1 {
+        color: #1e40af;
+        font-size: 26px;
+        margin: 0;
+    }
+
+    .login-description {
+        color: #64748b;
+        font-size: 13px;
+        line-height: 1.6;
+        margin: 10px 0 30px;
+    }
+
+    .login-card h2 {
+        color: #1e293b;
+        font-size: 22px;
+        margin: 0 0 8px;
+    }
+
+    .login-hint {
+        color: #64748b;
+        font-size: 14px;
+        margin-bottom: 24px;
+    }
+
+    .login-field {
+        text-align: left;
+        margin-bottom: 18px;
+    }
+
+    .login-field label {
+        display: block;
+        margin-bottom: 8px;
+        color: #334155;
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .login-field input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 13px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        font-size: 14px;
+        background: white;
+        color: #1e293b;
+    }
+
+    .login-field input:focus {
+        outline: none;
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.10);
+    }
+
+    .login-button {
+        width: 100%;
+        padding: 14px;
+        background: #2563eb;
+        color: white;
+        border: none;
+        border-radius: 10px;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 6px;
+    }
+
+    .login-button:hover {
+        background: #1d4ed8;
+    }
+
+    .login-error {
+        padding: 12px;
+        background: #fff1f2;
+        color: #be123c;
+        border-radius: 10px;
+        font-size: 13px;
+        margin-bottom: 18px;
+    }
+
+    .login-footer {
+        border-top: 1px solid #e2e8f0;
+        margin-top: 30px;
+        padding-top: 18px;
+        color: #94a3b8;
+        font-size: 12px;
+        line-height: 1.7;
+    }
+</style>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? Error { get; set; }
+}

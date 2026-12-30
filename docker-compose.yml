@@ -29,6 +29,10 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER}
       RabbitMq__Password: ${RABBITMQ_PASSWORD}
+      Jwt__Issuer: "DocumentApprovalSystem"
+      Jwt__Audience: "Document.Api"
+      Jwt__ExpirationMinutes: "60"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required in .env}"
     depends_on:
       postgres:
         condition: service_healthy

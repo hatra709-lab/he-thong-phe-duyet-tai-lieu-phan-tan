@@ -1,7 +1,11 @@
-
+@using System.Net.Http.Headers
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @page "/dashboard"
 @page "/manager/dashboard"
 @rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Manager")]
 
 @using System.Net.Http.Json
 @inject IHttpClientFactory HttpClientFactory
@@ -191,6 +195,21 @@
         {
             var client =
                 HttpClientFactory.CreateClient("DocumentApi");
+
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var token = authState.User
+                .FindFirst("api_access_token")?.Value;
+
+            if (string.IsNullOrWhiteSpace(token))
+                {
+                    throw new HttpRequestException(
+                    "Chua co JWT. Vui long dang nhap lai.");
+                }
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token);
 
             documents =
                 await client.GetFromJsonAsync<List<DocumentItem>>(

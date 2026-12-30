@@ -1,5 +1,6 @@
 ﻿@inherits LayoutComponentBase
 @inject NavigationManager Navigation
+@using Microsoft.AspNetCore.Components.Forms
 
 <div class="flow-page">
 
@@ -14,8 +15,23 @@
         {
             <NavMenu />
         }
-    </aside>
 
+        <form method="post" action="/account/logout" style="padding:16px;">
+            <AntiforgeryToken />
+
+            <button type="submit"
+                style="width:100%;
+                padding:12px;
+                border:1px solid #dbe5f0;
+                background:#ffffff;
+                color:#dc3545;
+                border-radius:10px;
+                font-weight:600;
+                cursor:pointer;">
+                Đăng xuất
+            </button>
+        </form>
+    </aside>
 
     <!-- NOI DUNG BEN PHAI -->
     <main class="flow-main">

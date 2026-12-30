@@ -1,11 +1,16 @@
-
+@using System.Net.Http.Headers
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @page "/employee/notifications"
 @page "/manager/notifications"
 @rendermode InteractiveServer
-
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Employee,Manager")]
 @using System.Net.Http.Json
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
+
+<RolePathGuard @key="Navigation.Uri" />
 
 <PageTitle>Thông báo - DocumentFlow</PageTitle>
 
@@ -122,18 +127,35 @@
 
 @code {
 
-    // Tài khoản demo
-    private const int EmployeeId = 2;
-    private const int ManagerId = 1;
+private async Task<(HttpClient Client, int UserId)>
+    CreateAuthorizedClientAsync()
+{
+    var authState = await AuthenticationStateProvider
+        .GetAuthenticationStateAsync();
 
-    private int CurrentUserId =>
-        IsManager ? ManagerId : EmployeeId;
+    var user = authState.User;
 
-    private bool IsManager =>
-        Navigation.ToBaseRelativePath(Navigation.Uri)
-            .StartsWith(
-                "manager/",
-                StringComparison.OrdinalIgnoreCase);
+    var idText = user.FindFirst(
+        System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+    var token = user.FindFirst("api_access_token")?.Value;
+
+    if (user.Identity?.IsAuthenticated != true ||
+        !int.TryParse(idText, out var userId) ||
+        !(user.IsInRole("Employee") || user.IsInRole("Manager")) ||
+        string.IsNullOrWhiteSpace(token))
+    {
+        throw new HttpRequestException(
+            "Phien dang nhap khong hop le. Vui long dang nhap lai.");
+    }
+
+    var client = HttpClientFactory.CreateClient("DocumentApi");
+
+    client.DefaultRequestHeaders.Authorization =
+        new AuthenticationHeaderValue("Bearer", token);
+
+    return (client, userId);
+}
 
     private List<NotificationItem> notifications = new();
 
@@ -155,13 +177,12 @@
         errorMessage = null;
 
         try
-        {
-            var client =
-                HttpClientFactory.CreateClient("DocumentApi");
+        {  
+            var (client, userId) = await CreateAuthorizedClientAsync();
 
             var result = await client.GetFromJsonAsync<
                 List<NotificationItem>>(
-                    $"notifications?userId={CurrentUserId}");
+                    $"notifications?userId={userId}");
 
             notifications = (result ?? new())
                 .OrderByDescending(n => n.CreatedAt)
@@ -194,11 +215,10 @@
 
         try
         {
-            var client =
-                HttpClientFactory.CreateClient("DocumentApi");
+            var (client, userId) = await CreateAuthorizedClientAsync();
 
             using var response = await client.PostAsync(
-                $"notifications/{item.Id}/read?userId={CurrentUserId}",
+                $"notifications/{item.Id}/read?userId={userId}",
                 null);
 
             if (!response.IsSuccessStatusCode)

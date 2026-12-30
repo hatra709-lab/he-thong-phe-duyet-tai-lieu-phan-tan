@@ -1,10 +1,17 @@
 @page "/documents"
 @page "/manager/documents"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Employee,Manager")]
 @rendermode InteractiveServer
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.Components
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
+@using System.Net.Http.Headers
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<RolePathGuard @key="Navigation.Uri" />
 
 <PageTitle>Tài liệu của tôi - DocumentFlow</PageTitle>
 
@@ -107,7 +114,7 @@
                                 <td>
                                     <div class="docs-actions">
                                         <a class="docs-detail-link"
-                                           href="@($"/document-detail/{doc.Id}")">
+                                           href="@GetDetailUrl(doc.Id)">
                                             Xem chi tiết
                                         </a>
 
@@ -163,6 +170,74 @@
 </div>
 
 @code {
+
+    private string GetDetailUrl(int id)
+    {
+        return IsManagerView
+            ? $"/manager/document-detail/{id}"
+            : $"/document-detail/{id}";
+    }
+    private async Task<int> GetCurrentManagerIdAsync()
+    {
+        var authState = await AuthenticationStateProvider
+        .GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        var idText = user.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Manager") ||
+            !int.TryParse(idText, out var userId))
+        {
+            throw new InvalidOperationException(
+                "Tai khoan truong phong khong hop le.");
+        }
+        return userId;
+    }
+
+    private async Task<int> GetCurrentEmployeeIdAsync()
+    {
+        var authState = await AuthenticationStateProvider
+            .GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        var idText = user.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Employee") ||
+            !int.TryParse(idText, out var userId))
+        {
+            throw new InvalidOperationException(
+                "Tai khoan nhan vien khong hop le.");
+        }
+        return userId;
+    }
+    
+    private async Task<HttpClient> CreateAuthorizedClientAsync()
+    {
+        var authState = await AuthenticationStateProvider
+            .GetAuthenticationStateAsync();
+
+        var token = authState.User
+            .FindFirst("api_access_token")?.Value;
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new HttpRequestException(
+                "Phien dang nhap khong hop le. Vui long dang nhap lai.");
+        }
+
+        var client = HttpClientFactory.CreateClient("DocumentApi");
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
     // Tài khoản mẫu; sau này thay bằng tài khoản đang đăng nhập.
     private const int DemoEmployeeId = 2;
     private const int DemoManagerId = 1;
@@ -214,7 +289,7 @@
 
         try
         {
-            var client = HttpClientFactory.CreateClient("DocumentApi");
+            var client = await CreateAuthorizedClientAsync();
             documents = await client.GetFromJsonAsync<List<DocumentItem>>("documents")
                         ?? new List<DocumentItem>();
             documents = documents.OrderBy(d => d.Id).ToList();
@@ -260,10 +335,10 @@
 
         try
         {
-            var client = HttpClientFactory.CreateClient("DocumentApi");
+            var client = await CreateAuthorizedClientAsync();
             using var response = await client.PostAsJsonAsync(
                 $"documents/{documentId}/submit",
-                new { ActorId = DemoEmployeeId });
+                new { ActorId = await GetCurrentEmployeeIdAsync() });
 
             if (!response.IsSuccessStatusCode)
             {
@@ -313,14 +388,14 @@
 
         try
         {
-            var client = HttpClientFactory.CreateClient("DocumentApi");
+            var client = await CreateAuthorizedClientAsync();
             using var response = isReject
                 ? await client.PostAsJsonAsync(
                     $"documents/{documentId}/reject",
-                    new { ActorId = DemoManagerId, Reason = rejectReason.Trim() })
+                    new { ActorId = await GetCurrentManagerIdAsync(), Reason = rejectReason.Trim() })
                 : await client.PostAsJsonAsync(
                     $"documents/{documentId}/approve",
-                    new { ActorId = DemoManagerId });
+                    new { ActorId = await GetCurrentManagerIdAsync() });
 
             if (!response.IsSuccessStatusCode)
             {

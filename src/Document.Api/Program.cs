@@ -4,8 +4,70 @@ using Document.Api.Data;
 using Document.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 using DocumentEntity = global::Document.Api.Models.Document;
+using Document.Api.Auth;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<JwtTokenService>();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        var secret = builder.Configuration["Jwt:SigningKey"]
+            ?? throw new InvalidOperationException(
+                "Thieu cau hinh Jwt:SigningKey");
+
+        var keyBytes = Convert.FromBase64String(secret);
+
+        if (keyBytes.Length < 32)
+        {
+            throw new InvalidOperationException(
+                "Khoa JWT phai co it nhat 32 byte");
+        }
+
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters =
+            new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuer = builder.Configuration["Jwt:Issuer"],
+
+                ValidateAudience = true,
+                ValidAudience = builder.Configuration["Jwt:Audience"],
+
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+
+                IssuerSigningKey =
+                    new SymmetricSecurityKey(keyBytes),
+
+                NameClaimType = "name",
+                RoleClaimType = "role",
+
+                ClockSkew = TimeSpan.FromSeconds(30)
+            };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // Chi nhan vien duoc truy cap
+    options.AddPolicy("EmployeeOnly", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireRole("Employee");
+    });
+
+    // Chi truong phong duoc truy cap
+    options.AddPolicy("ManagerOnly", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireRole("Manager");
+    });
+});
 
 // ========================================
 // 1. CẤU HÌNH KẾT NỐI POSTGRESQL
@@ -23,6 +85,82 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton<RabbitMqPublisher>();
 
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapPost("/auth/login", async (
+    LoginRequest request,
+    AppDbContext db,
+    JwtTokenService jwtService,
+    CancellationToken cancellationToken) =>
+{
+    // Kiem tra du lieu dang nhap
+    if (string.IsNullOrWhiteSpace(request.Username) ||
+        string.IsNullOrWhiteSpace(request.Password))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Vui long nhap ten dang nhap va mat khau."
+        });
+    }
+
+    var username = request.Username.Trim();
+
+    // Tim tai khoan trong PostgreSQL
+    var user = await db.Users
+        .AsNoTracking()
+        .FirstOrDefaultAsync(
+            u => u.Username == username,
+            cancellationToken);
+
+    // Khong de lo tai khoan co ton tai hay khong
+    if (user == null ||
+        string.IsNullOrWhiteSpace(user.PasswordHash))
+    {
+        return Results.Unauthorized();
+    }
+
+    // Kiem tra mat khau
+    var isValidPassword = PasswordService.VerifyPassword(
+        request.Password,
+        user.PasswordHash);
+
+    if (!isValidPassword)
+    {
+        return Results.Unauthorized();
+    }
+
+    // Chi cap token cho vai tro hop le
+    if (user.Role != "Employee" &&
+        user.Role != "Manager")
+    {
+        return Results.Unauthorized();
+    }
+
+    // Tao token JWT
+    var response = jwtService.CreateToken(
+        user.Id,
+        user.FullName,
+        user.Role);
+
+    return Results.Ok(response);
+});
+
+app.MapGet("/auth/me", (HttpContext context) =>
+{
+    var user = context.User;
+
+    return Results.Ok(new
+    {
+        UserId = user.FindFirst("sub")?.Value,
+        FullName = user.FindFirst("name")?.Value,
+        Role = user.FindFirst("role")?.Value,
+        IsAuthenticated = user.Identity?.IsAuthenticated ?? false
+    });
+})
+.RequireAuthorization();
+
 
 // Thêm dữ liệu mẫu khi được bật
 if (app.Configuration.GetValue<bool>("SeedDemoData"))
@@ -52,8 +190,19 @@ app.MapGet("/health", () =>
 
 app.MapPost("/documents", async (
     CreateDocumentRequest request,
-    AppDbContext db) =>
+    AppDbContext db,
+    HttpContext httpContext) =>
 {
+
+    // Kiem tra nguoi tao theo JWT
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != request.CreatedById)
+    {
+        return Results.Forbid();
+    }
+
     // Kiểm tra tiêu đề
     if (string.IsNullOrWhiteSpace(request.Title) ||
         request.Title.Length > 200)
@@ -143,7 +292,7 @@ app.MapPost("/documents", async (
     return Results.Created(
         $"/documents/{document.Id}",
         document);
-});
+}).RequireAuthorization("EmployeeOnly");
 
 // ========================================
 // API 2: LẤY DANH SÁCH TÀI LIỆU
@@ -154,11 +303,33 @@ app.MapGet("/documents", async (
     AppDbContext db,
     string? status,
     int? createdById,
-    int? approverId) =>
+    int? approverId,
+    HttpContext httpContext) =>
 {
     var query = db.Documents
         .AsNoTracking()
         .AsQueryable();
+
+    // Lay danh tinh nguoi dang nhap tu JWT
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId))
+    {
+        return Results.Forbid();
+    }
+
+    var role = httpContext.User.FindFirst("role")?.Value;
+
+    if (role == "Employee")
+    {
+        // Nhan vien chi duoc xem tai lieu cua minh
+        query = query.Where(d =>
+            d.CreatedById == currentUserId);
+    }
+    else if (role != "Manager")
+    {
+        return Results.Forbid();
+    }
 
     // Lọc theo trạng thái
     if (!string.IsNullOrWhiteSpace(status))
@@ -186,7 +357,7 @@ app.MapGet("/documents", async (
         .ToListAsync();
 
     return Results.Ok(documents);
-});
+}).RequireAuthorization();
 
 // ========================================
 // API 3: XEM CHI TIẾT TÀI LIỆU
@@ -194,12 +365,32 @@ app.MapGet("/documents", async (
 // ========================================
 
 app.MapGet("/documents/{id:int}", async (
-    int id,
-    AppDbContext db) =>
+        int id,
+    AppDbContext db,
+    HttpContext httpContext) =>
 {
+
+    // Lay thong tin nguoi dang nhap tu JWT
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId))
+    {
+        return Results.Forbid();
+    }
+
+    var role = httpContext.User.FindFirst("role")?.Value;
+
+    if (role != "Employee" && role != "Manager")
+    {
+        return Results.Forbid();
+    }
+
     var document = await db.Documents
         .AsNoTracking()
-        .FirstOrDefaultAsync(d => d.Id == id);
+        .FirstOrDefaultAsync(d =>
+            d.Id == id &&
+            (role == "Manager" ||
+             d.CreatedById == currentUserId));
 
     if (document == null)
     {
@@ -210,7 +401,7 @@ app.MapGet("/documents/{id:int}", async (
     }
 
     return Results.Ok(document);
-});
+}).RequireAuthorization();
 
 // ========================================
 // API 4: GỬI TÀI LIỆU PHÊ DUYỆT
@@ -222,8 +413,20 @@ app.MapPost("/documents/{id:int}/submit", async (
     int id,
     SubmitDocumentRequest request,
     AppDbContext db,
-    RabbitMqPublisher publisher) =>
+    RabbitMqPublisher publisher,
+    HttpContext httpContext) =>
+
 {
+
+    // Kiem tra nguoi gui theo JWT
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != request.ActorId)
+    {
+        return Results.Forbid();
+    }
+
     // Bước 1: Tìm tài liệu
     var document = await db.Documents
         .AsNoTracking()
@@ -344,7 +547,7 @@ return Results.Ok(new
         : "Đã gửi tài liệu nhưng chưa phát được sự kiện RabbitMQ."
 });
 
-});
+}).RequireAuthorization("EmployeeOnly");
 
 // ========================================
 // API 5: XEM LỊCH SỬ XỬ LÝ TÀI LIỆU
@@ -354,11 +557,31 @@ return Results.Ok(new
 
 app.MapGet("/documents/{id:int}/history", async (
     int id,
-    AppDbContext db) =>
+    AppDbContext db,
+    HttpContext httpContext) =>
 {
+
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId))
+    {
+        return Results.Forbid();
+    }
+
+    var role = httpContext.User.FindFirst("role")?.Value;
+
+    if (role != "Employee" && role != "Manager")
+    {
+        return Results.Forbid();
+    }
+
     // 1. Kiểm tra tài liệu có tồn tại
     var documentExists = await db.Documents
-        .AnyAsync(d => d.Id == id);
+        .AsNoTracking()
+        .AnyAsync(d =>
+            d.Id == id &&
+            (role == "Manager" ||
+             d.CreatedById == currentUserId));
 
     if (!documentExists)
     {
@@ -378,8 +601,7 @@ app.MapGet("/documents/{id:int}/history", async (
 
     // 3. Trả về danh sách lịch sử
     return Results.Ok(histories);
-});
-
+}).RequireAuthorization();
 
  // ========================================
  // API 6: PHÊ DUYỆT TÀI LIỆU
@@ -390,8 +612,19 @@ app.MapPost("/documents/{id:int}/approve", async (
     int id,
     ApproveDocumentRequest request,
     AppDbContext db,
-    RabbitMqPublisher publisher) =>
+    RabbitMqPublisher publisher,
+    HttpContext httpContext) =>
 {
+
+    // Kiem tra ActorId co trung voi JWT khong
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != request.ActorId)
+    {
+        return Results.Forbid();
+    }
+
     // 1. Tìm tài liệu
     var document = await db.Documents
         .AsNoTracking()
@@ -490,7 +723,6 @@ app.MapPost("/documents/{id:int}/approve", async (
         CreatedAt = now
     });
 
-   
 await db.SaveChangesAsync();
 await transaction.CommitAsync();
 
@@ -535,8 +767,7 @@ return Results.Ok(new
         : "Đã phê duyệt nhưng phát sự kiện RabbitMQ thất bại."
 });
 
-});
-
+}).RequireAuthorization("ManagerOnly");
 
 // ========================================
 // API 7: TỪ CHỐI TÀI LIỆU
@@ -548,8 +779,19 @@ app.MapPost("/documents/{id:int}/reject", async (
     int id,
     RejectDocumentRequest request,
     AppDbContext db,
-    RabbitMqPublisher publisher) =>
+    RabbitMqPublisher publisher,
+    HttpContext httpContext) =>
 {
+
+    // Kiem tra ActorId theo JWT
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != request.ActorId)
+    {
+        return Results.Forbid();
+    }
+
     // 1. Tìm tài liệu
     var document = await db.Documents
         .AsNoTracking()
@@ -606,7 +848,6 @@ app.MapPost("/documents/{id:int}/reject", async (
 
     var now = DateTime.UtcNow;
 
-
     // FIFO: Tai lieu gui truoc phai duoc xu ly truoc.
     var firstDocumentId = await db.Documents
         .AsNoTracking()
@@ -626,7 +867,6 @@ app.MapPost("/documents/{id:int}/reject", async (
             firstDocumentId = firstDocumentId
         });
     }
-
 
     // 6. Bắt đầu transaction
     await using var transaction =
@@ -707,7 +947,7 @@ return Results.Ok(new
         : "Đã từ chối nhưng phát sự kiện RabbitMQ thất bại."
 });
 
-});
+}).RequireAuthorization("ManagerOnly");
 
  // ========================================
  // TUẦN 5: API XEM THÔNG BÁO
@@ -716,8 +956,19 @@ return Results.Ok(new
 
 app.MapGet("/notifications", async (
     int userId,
-    AppDbContext db) =>
+    AppDbContext db,
+    HttpContext httpContext) =>
 {
+
+    // Chi cho phep xem thong bao cua chinh minh
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != userId)
+    {
+        return Results.Forbid();
+    }
+
     // Kiểm tra mã người dùng
     if (userId <= 0)
     {
@@ -756,8 +1007,7 @@ app.MapGet("/notifications", async (
         .ToListAsync();
 
     return Results.Ok(notifications);
-});
-
+}).RequireAuthorization();
 
  // ========================================
  // TUẦN 5: ĐÁNH DẤU THÔNG BÁO ĐÃ ĐỌC
@@ -767,8 +1017,19 @@ app.MapGet("/notifications", async (
 app.MapPost("/notifications/{id:int}/read", async (
     int id,
     int userId,
-    AppDbContext db) =>
+    AppDbContext db,
+    HttpContext httpContext) =>
 {
+
+    // Chi cho phep danh dau thong bao cua chinh minh
+    if (!int.TryParse(
+            httpContext.User.FindFirst("sub")?.Value,
+            out var currentUserId) ||
+        currentUserId != userId)
+    {
+        return Results.Forbid();
+    }
+
     // Kiểm tra dữ liệu đầu vào
     if (id <= 0 || userId <= 0)
     {
@@ -806,8 +1067,7 @@ app.MapPost("/notifications/{id:int}/read", async (
         IsRead = notification.IsRead,
         Message = "Đã đánh dấu thông báo là đã đọc."
     });
-});
-
+}).RequireAuthorization();  
 
 app.Run();
 
