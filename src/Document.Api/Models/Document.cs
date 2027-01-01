@@ -18,6 +18,6 @@ public class Document
     public string Status { get; set; } = "Draft";
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-
+    public DateTime? SubmittedAt { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

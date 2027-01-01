@@ -62,6 +62,38 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) &&
+        context.Request.Path == "/")
+    {
+        var user = context.User;
+
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            context.Response.Redirect("/login");
+            return;
+        }
+
+        if (user.IsInRole("Manager"))
+        {
+            context.Response.Redirect("/manager/dashboard");
+            return;
+        }
+
+        if (user.IsInRole("Employee"))
+        {
+            context.Response.Redirect("/employee/dashboard");
+            return;
+        }
+
+        context.Response.Redirect("/login?error=forbidden");
+        return;
+    }
+
+    await next(context);
+});
+
 // Kiem tra vai tro theo duong dan truy cap
 app.Use(async (context, next) =>
 {

@@ -346,8 +346,6 @@ Các kết quả được kiểm tra qua PowerShell, log Docker, RabbitMQ Manage
 
 ## 9. Nhật ký phát triển theo từng tuần
 
-> **Quy ước tiến độ:** Tuần 1–7 đã triển khai và kiểm thử các chức năng theo từng mốc. Tài liệu tuần 7 được cập nhật ngày 30/12/2026 nhưng **chưa commit/push tuần 7**. Tuần 8–9 là kế hoạch tiếp theo.
-
 ### 9.1. Tổng quan tiến độ
 
 | Tuần | Trọng tâm | Tình trạng |
@@ -498,43 +496,46 @@ Các kết quả được kiểm tra qua PowerShell, log Docker, RabbitMQ Manage
 
 ### 9.9. Tuần 8 – Hoàn thiện FIFO và kiểm thử tích hợp (dự kiến)
 
-**Mục tiêu:** Tăng tính chính xác và độ tin cậy của luồng xử lý.
+### 1. Hoàn thiện xác thực và giao diện
+- Điều hướng người dùng sau khi đăng nhập theo vai trò.
+- Sử dụng thông tin người dùng từ phiên đăng nhập.
+- Hiển thị tài liệu và thông báo theo tài khoản.
+- Cải thiện danh sách tài liệu và số thứ tự.
 
-**Kế hoạch:**
+### 2. Quản lý file đính kèm
+- Cho phép nhân viên đính kèm ảnh JPG, PNG, PDF và Word.
+- Giới hạn dung lượng mỗi file là 20 MB.
+- Hỗ trợ tạo tài liệu chỉ có nội dung hoặc chỉ có file.
+- Lưu metadata file trong PostgreSQL.
+- Lưu file thực tế trong Docker Volume.
+- Nhân viên và trưởng phòng có thể xem, tải file theo quyền truy cập.
 
-- Lưu thời điểm gửi `SubmittedAt` riêng để sắp xếp FIFO theo đúng thời gian gửi phê duyệt.
-- Bảo vệ việc kiểm tra và cập nhật thứ tự FIFO trong transaction, xử lý tình huống hai yêu cầu đồng thời.
-- Kiểm thử tài liệu gửi trước, gửi sau, duyệt, từ chối, thay đổi lượt và kiểm tra chéo phòng ban.
-- Kiểm tra luồng RabbitMQ → Worker → PostgreSQL khi có lỗi kết nối hoặc khởi động lại dịch vụ.
-- Rà soát log, phản hồi lỗi và các trường hợp biên; đánh giá thêm DLQ/Outbox nếu phạm vi và thời gian cho phép.
+### 3. Bổ sung thời điểm gửi tài liệu
+- Thêm trường SubmittedAt vào bảng Documents.
+- Ghi thời điểm khi tài liệu chuyển từ Draft sang Submitted.
+- Giữ nguyên SubmittedAt sau khi phê duyệt hoặc từ chối.
+- Bổ sung index hỗ trợ truy vấn hàng chờ.
 
-**Trạng thái:** Dự kiến, chưa triển khai.
+### 4. Hoàn thiện FIFO
+- Danh sách trưởng phòng hiển thị tài liệu mới gửi trước.
+- Thứ tự xử lý dựa trên SubmittedAt tăng dần.
+- API trả về HTTP 409 khi tài liệu chưa đến lượt.
+- Dùng PostgreSQL advisory transaction lock để đồng bộ thao tác Submit, Approve và Reject theo trưởng phòng.
 
-### 9.10. Tuần 9 – Hoàn thiện sản phẩm, báo cáo và bàn giao (dự kiến)
+### 5. Kết quả kiểm thử
+- Kiểm thử tạo, tải lên và tải xuống tài liệu thành công.
+- Kiểm thử FIFO tuần tự với tài liệu 17, 18, 19 thành công.
+- Kiểm thử phê duyệt và từ chối, lịch sử lưu chính xác.
+- Kiểm thử hai yêu cầu đồng thời với tài liệu 20, 21.
+- Kết quả xử lý đúng thứ tự SubmittedAt: 21 trước 20.
 
-**Mục tiêu:** Chuẩn bị bản đồ án có thể chạy, trình bày và bảo vệ.
-
-**Kế hoạch:**
-
-- Rà soát giao diện Nhân viên/Trưởng phòng lần cuối và thống nhất khoảng cách, màu sắc, cách hiển thị mã tài liệu.
-- Hoàn thiện Docker Compose, hướng dẫn cài đặt, migration/seed và các lệnh kiểm thử.
-- Cập nhật README và tài liệu kiến trúc/tiến độ theo kết quả thực tế, không ghi tính năng chưa làm thành đã hoàn thành.
-- Chuẩn bị kịch bản demo: Nhân viên tạo/gửi → Trưởng phòng xử lý FIFO → Nhân viên nhận thông báo và xem lịch sử.
-- Tổng hợp ảnh minh chứng, kiểm thử cuối cùng và viết báo cáo học phần.
-- Commit/push phiên bản hoàn thiện lên GitHub.
-
-**Trạng thái:** Dự kiến, chưa triển khai.
-
-## 10. Hạn chế và kế hoạch cải tiến
-
-- `GiaoDien/index.html` vẫn là mockup độc lập; giao diện thực tế là `Document.Web` đã kết nối API.
-- Đã có đăng nhập JWT ở API và Cookie ở Web, phân quyền Employee/Manager. Tuy nhiên một số thống kê/điều kiện hiển thị trong Blazor vẫn gắn với ID demo `1`/`2` và cần tổng quát hóa cho nhiều tài khoản; chưa kiểm thử bảo mật chuyên sâu.
-- FIFO hiện tạm dựa vào `UpdatedAt` và bước kiểm tra thứ tự trước transaction; chưa có `SubmittedAt` riêng và chưa bảo đảm tính nguyên tử khi nhiều yêu cầu xử lý đồng thời.
-- Dashboard và trang thông báo đang tải dữ liệu theo yêu cầu; chưa có cập nhật đẩy thời gian thực trên Blazor.
-- Chưa có Dead Letter Queue để lưu thông điệp hỏng.
-- Publisher phát sự kiện sau commit database nên chưa bảo đảm tuyệt đối trước lỗi RabbitMQ; có thể nghiên cứu Transactional Outbox.
-- Cần tiếp tục kiểm thử tình huống dừng/khởi động lại các dịch vụ và độ tin cậy của hàng đợi.
-- Bản chạy thử sử dụng HTTP ở `localhost`; trước khi đưa lên môi trường thật cần HTTPS, Cookie Secure, quản lý khóa bí mật, thời hạn phiên và kiểm thử bảo mật kỹ hơn.
+### 6. Công nghệ
+- .NET 10 Minimal API
+- Blazor Interactive Server
+- PostgreSQL 17 và Entity Framework Core
+- RabbitMQ
+- Docker Compose
+- JWT và Cookie Authentication
 
 ## 11. Tài liệu tham khảo trong repository
 

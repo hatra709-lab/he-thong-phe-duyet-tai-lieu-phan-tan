@@ -1,14 +1,19 @@
 @using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Authorization
 @inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <div class="manager-menu">
 
     <div class="manager-brand">
         <div class="manager-logo">D</div>
-
         <div>
-            <strong>DocumentFlow</strong>
-            <small>Không gian trưởng phòng</small>
+            <AuthorizeView>
+                <Authorized Context="account">
+                    <strong>@account.User.Identity?.Name</strong>
+                    <small>Trưởng phòng</small>
+                </Authorized>
+            </AuthorizeView>
         </div>
     </div>
 
@@ -47,15 +52,6 @@
         </a>
     </nav>
 
-    <div class="manager-profile">
-        <div class="manager-avatar">B</div>
-
-        <div>
-            <strong>Trần Văn Bình</strong>
-            <small>Trưởng phòng Kinh doanh</small>
-        </div>
-    </div>
-
 </div>
 
 @code {
@@ -72,7 +68,8 @@
     .manager-menu {
         display: flex;
         flex-direction: column;
-        min-height: 100%;
+        flex: 1;
+        min-height: 0;
         padding: 22px 15px;
         box-sizing: border-box;
         font-family: 'Segoe UI', Arial, sans-serif;

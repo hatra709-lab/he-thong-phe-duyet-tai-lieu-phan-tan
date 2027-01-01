@@ -136,7 +136,7 @@
 </div>
 
 @code {
-    private const int EmployeeId = 2;
+    private int EmployeeId;
 
     private List<DocumentItem> allDocuments = new();
 
@@ -151,13 +151,26 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthenticationStateProvider
+            .GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        var idText = user.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Employee") ||
+            !int.TryParse(idText, out var employeeId))
+        {
+            return;
+        }
+        EmployeeId = employeeId;
+
         try
         {
             var client =
                 HttpClientFactory.CreateClient("DocumentApi");
-            
-            var authState = await AuthenticationStateProvider
-                .GetAuthenticationStateAsync();
 
             var token = authState.User
                 .FindFirst("api_access_token")?.Value;

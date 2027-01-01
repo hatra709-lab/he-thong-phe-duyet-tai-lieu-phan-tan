@@ -19,7 +19,8 @@ public class AppDbContext : DbContext
         => Set<DocumentHistory>();
     public DbSet<Notification> Notifications
         => Set<Notification>();
-
+    public DbSet<DocumentAttachment> DocumentAttachments
+        => Set<DocumentAttachment>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -75,7 +76,42 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasIndex(x => x.Status);
-            entity.HasIndex(x => x.ApproverId);
+            entity.HasIndex(x => x.ApproverId);           
+            entity.HasIndex(x => new
+            {
+                x.ApproverId,
+                x.Status,
+                x.SubmittedAt,
+                x.Id
+            });
+        });
+
+        modelBuilder.Entity<DocumentAttachment>(entity =>
+        {
+            entity.Property(x => x.OriginalFileName)
+                .IsRequired()
+                .HasMaxLength(255);
+
+            entity.Property(x => x.StoredFileName)
+                .IsRequired()
+                .HasMaxLength(100);
+
+            entity.Property(x => x.ContentType)
+                .IsRequired()
+                .HasMaxLength(100);
+
+            entity.HasOne<Document.Api.Models.Document>()
+                .WithMany()
+                .HasForeignKey(x => x.DocumentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.UploadedById)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.DocumentId);
+            entity.HasIndex(x => x.StoredFileName).IsUnique();
         });
 
         modelBuilder.Entity<DocumentHistory>(entity =>

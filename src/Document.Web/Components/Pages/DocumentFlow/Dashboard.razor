@@ -6,7 +6,6 @@
 @rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Roles = "Manager")]
-
 @using System.Net.Http.Json
 @inject IHttpClientFactory HttpClientFactory
 
@@ -165,7 +164,7 @@
 </div>
 
 @code {
-    private const int ManagerId = 1;
+    private int ManagerId ;
 
     private List<DocumentItem> documents = new();
 
@@ -183,6 +182,23 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var managerAuthState = await AuthenticationStateProvider
+            .GetAuthenticationStateAsync();
+
+        var managerUser = managerAuthState.User;
+
+        var managerIdText = managerUser.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (managerUser.Identity?.IsAuthenticated != true ||
+            !managerUser.IsInRole("Manager") ||
+            !int.TryParse(managerIdText, out var managerId))
+        {
+            return;
+        }
+
+        ManagerId = managerId;
+
         await LoadAsync();
     }
 

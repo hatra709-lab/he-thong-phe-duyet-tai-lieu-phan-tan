@@ -18,10 +18,10 @@
 <div class="docs-page">
     <div class="docs-heading">
         <div>
-            <h1>@(demoUserId == DemoEmployeeId ? "Tài liệu của tôi" : "Tài liệu cần phê duyệt")</h1>
-            <p>@(demoUserId == DemoEmployeeId
-                ? "Theo dõi tài liệu đã tạo và gửi phê duyệt."
-                : "Xử lý tài liệu được giao theo thứ tự gửi trước, duyệt trước (FIFO).")</p>
+            <h1>@(isEmployee ? "Tài liệu của tôi" : "Tài liệu cần phê duyệt")</h1>
+            <p>@(isEmployee
+            ? "Theo dõi tài liệu đã tạo và gửi phê duyệt."
+            : "Xử lý tài liệu được giao theo thứ tự gửi trước, duyệt trước (FIFO).")</p>
         </div>
         <div class="docs-heading-tools">
             <span class="docs-role-label">@(IsManagerView ? "Chế độ Trưởng phòng" : "Chế độ Nhân viên")</span>
@@ -69,7 +69,6 @@
     <div class="docs-panel">
         <div class="docs-panel-heading">
             <h2>Danh sách tài liệu</h2>
-            <p>Mã tài liệu được sắp xếp tăng dần. Tài liệu gửi trước được xử lý trước.</p>
         </div>
 
         @if (loading)
@@ -90,6 +89,7 @@
                 <table>
                     <thead>
                         <tr>
+                            <th>STT</th>
                             <th>Mã</th>
                             <th>Tên tài liệu</th>
                             <th>Loại tài liệu</th>
@@ -98,47 +98,46 @@
                             <th>Thao tác</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        @foreach (var doc in FilteredDocuments)
+            <tbody>
+                @{
+                    var stt = 0;
+                }
+                @foreach (var doc in FilteredDocuments)
+                {
+                <tr @key="doc.Id">
+                    <td><strong>@(++stt)</strong></td>
+                    <td><strong>@doc.Id</strong></td>
+                    <td class="docs-title-cell">@doc.Title</td>
+                    <td>@doc.DocumentType</td>
+                    <td>@doc.CreatedById</td>
+                    <td>
+                        <span class="@GetStatusClass(doc.Status)">
+                                @GetStatusText(doc.Status)
+                        </span>
+                    </td>
+                    <td>
+                        <div class="docs-actions">
+                            <a class="docs-detail-link" href="@GetDetailUrl(doc.Id)"> Xem chi tiết</a>
+                        @if (isEmployee && doc.Status == "Draft" && doc.CreatedById == currentUserId)
                         {
-                            <tr @key="doc.Id">
-                                <td><strong>@doc.Id</strong></td>
-                                <td class="docs-title-cell">@doc.Title</td>
-                                <td>@doc.DocumentType</td>
-                                <td>@doc.CreatedById</td>
-                                <td>
-                                    <span class="@GetStatusClass(doc.Status)">
-                                        @GetStatusText(doc.Status)
-                                    </span>
-                                </td>
-                                <td>
-                                    <div class="docs-actions">
-                                        <a class="docs-detail-link"
-                                           href="@GetDetailUrl(doc.Id)">
-                                            Xem chi tiết
-                                        </a>
+                            <button type="button" class="docs-submit-btn"
+                            disabled="@IsBusy"
+                                @onclick="() => SubmitAsync(doc.Id)">
+                                @(busyDocumentId == doc.Id ? "Đang gửi..." : "Gửi phê duyệt")
+                            </button>
+                        }
 
-                                        @if (demoUserId == DemoEmployeeId && doc.Status == "Draft" && doc.CreatedById == demoUserId)
-                                        {
-                                            <button type="button" class="docs-submit-btn"
-                                                    disabled="@IsBusy"
-                                                    @onclick="() => SubmitAsync(doc.Id)">
-                                                @(busyDocumentId == doc.Id ? "Đang gửi..." : "Gửi phê duyệt")
-                                            </button>
-                                        }
-
-                                        @if (demoUserId == DemoManagerId && doc.Status == "Submitted" && doc.ApproverId == demoUserId)
-                                        {
-                                            @if (IsFirstPendingDocument(doc))
-                                            {
-                                                <div class="docs-approval-actions">
-                                                    <button type="button" class="docs-approve-btn"
-                                                            disabled="@IsBusy"
-                                                            @onclick="() => ProcessDocumentAsync(doc.Id, false)">
-                                                        @(busyDocumentId == doc.Id ? "Đang xử lý..." : "Phê duyệt")
-                                                    </button>
-
-                                                    <input class="docs-reason-input"
+                        @if (isManager && doc.Status == "Submitted" && doc.ApproverId == currentUserId)
+                        {
+                            @if (IsFirstPendingDocument(doc))
+                            {
+                                <div class="docs-approval-actions">
+                                    <button type="button" class="docs-approve-btn"
+                                        disabled="@IsBusy"
+                                            @onclick="() => ProcessDocumentAsync(doc.Id, false)">
+                                            @(busyDocumentId == doc.Id ? "Đang xử lý..." : "Phê duyệt")
+                                    </button>
+                                    <input class="docs-reason-input"
                                                            type="text"
                                                            maxlength="500"
                                                            placeholder="Lý do từ chối..."
@@ -237,17 +236,16 @@
             new AuthenticationHeaderValue("Bearer", token);
         return client;
     }
-
-    // Tài khoản mẫu; sau này thay bằng tài khoản đang đăng nhập.
-    private const int DemoEmployeeId = 2;
-    private const int DemoManagerId = 1;
+  
+    private int currentUserId;
+    private bool isEmployee;
+    private bool isManager;
 
     // Hai duong dan demo; phan quyen that se kiem tra qua dang nhap/API.
     private bool IsManagerView => Navigation.ToBaseRelativePath(Navigation.Uri)
         .TrimEnd('/')
         .Equals("manager/documents", StringComparison.OrdinalIgnoreCase);
 
-    private int demoUserId => IsManagerView ? DemoManagerId : DemoEmployeeId;
     private List<DocumentItem> documents = new();
     private string searchText = "";
     private string selectedStatus = "";
@@ -265,8 +263,7 @@
     // Nhân viên chỉ xem tài liệu của mình; trưởng phòng xem toàn bộ danh sách.
     // Nút duyệt vẫn chỉ xuất hiện khi tài liệu được giao cho trưởng phòng này.
     private List<DocumentItem> UserDocuments => documents
-        .Where(d => IsManagerView || d.CreatedById == DemoEmployeeId)
-        .OrderBy(d => d.Id)
+        .Where(d => isManager || d.CreatedById == currentUserId)
         .ToList();
 
     // Giữ mã tài liệu tăng dần, đồng thời áp dụng tìm kiếm và lọc trạng thái.
@@ -279,6 +276,24 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthenticationStateProvider
+            .GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        var idText = user.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !int.TryParse(idText, out currentUserId))
+        {
+            listErrorMessage = "Vui lòng đăng nhập lại.";
+        return;
+        }
+
+        isEmployee = user.IsInRole("Employee");
+        isManager = user.IsInRole("Manager");
+
         await LoadDocumentsAsync();
     }
 
@@ -292,7 +307,6 @@
             var client = await CreateAuthorizedClientAsync();
             documents = await client.GetFromJsonAsync<List<DocumentItem>>("documents")
                         ?? new List<DocumentItem>();
-            documents = documents.OrderBy(d => d.Id).ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or
                                    System.Text.Json.JsonException or
@@ -307,27 +321,30 @@
     }
 
     // FIFO cho từng trưởng phòng: tài liệu gửi sớm nhất đứng đầu.
-    private bool IsFirstPendingDocument(DocumentItem document)
-    {
-        var firstPendingId = documents
-            .Where(d => d.Status == "Submitted" &&
-                        d.ApproverId == DemoManagerId)
-            .OrderBy(d => d.UpdatedAt)
-            .ThenBy(d => d.Id)
-            .Select(d => d.Id)
-            .FirstOrDefault();
+    
+private bool IsFirstPendingDocument(DocumentItem document)
+{
+    var firstPendingId = documents
+        .Where(d =>
+            d.Status == "Submitted" &&
+            d.ApproverId == currentUserId)
+        .OrderBy(d => d.SubmittedAt ?? d.UpdatedAt)
+        .ThenBy(d => d.Id)
+        .Select(d => d.Id)
+        .FirstOrDefault();
 
-        return document.Id == firstPendingId;
-    }
+    return document.Id == firstPendingId;
+}
+
 
     private async Task SubmitAsync(int documentId)
     {
-        if (IsBusy || demoUserId != DemoEmployeeId)
+        if (IsBusy || !isEmployee)
             return;
 
         var document = documents.FirstOrDefault(d => d.Id == documentId);
         if (document is null || document.Status != "Draft" ||
-            document.CreatedById != DemoEmployeeId)
+            document.CreatedById != currentUserId)
             return;
 
         ClearActionMessages();
@@ -365,14 +382,14 @@
 
     private async Task ProcessDocumentAsync(int documentId, bool isReject)
     {
-        if (IsBusy || demoUserId != DemoManagerId)
+        if (IsBusy || !isManager)
             return;
 
         ClearActionMessages();
 
         var document = documents.FirstOrDefault(d => d.Id == documentId);
         if (document is null || document.Status != "Submitted" ||
-            document.ApproverId != DemoManagerId || !IsFirstPendingDocument(document))
+            document.ApproverId != currentUserId || !IsFirstPendingDocument(document))
         {
             actionErrorMessage = "Tài liệu chưa đến lượt xử lý.";
             return;
@@ -483,6 +500,7 @@
         public int ApproverId { get; set; }
         public string Status { get; set; } = "";
         public DateTime UpdatedAt { get; set; }
+        public DateTime? SubmittedAt { get; set; }
     }
 }
 

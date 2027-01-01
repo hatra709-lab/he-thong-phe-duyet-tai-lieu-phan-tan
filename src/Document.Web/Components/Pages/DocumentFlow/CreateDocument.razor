@@ -1,5 +1,6 @@
 @using System.Net.Http.Headers
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @page "/create-document"
 @using Microsoft.AspNetCore.Authorization
@@ -64,11 +65,11 @@
                         @bind="documentType">
 
                     <option value="PurchaseRequest">
-                        Đề xuất mua sắm
+                        Đề xuất, kiến nghị
                     </option>
 
                     <option value="LeaveRequest">
-                        Đơn xin nghỉ phép
+                        Thông báo, đơn từ
                     </option>
 
                     <option value="Report">
@@ -95,6 +96,27 @@
             </div>
 
             <div class="create-info">
+
+                <div class="create-field">
+                    <label>Ảnh scan hoặc file đính kèm</label>
+
+                    <InputFile OnChange="OnFileSelected"
+                        accept=".jpg,.jpeg,.png,.pdf,.doc,.docx" />
+
+                    <small>
+                        Hỗ trợ JPG, PNG, PDF, DOC, DOCX.
+                        Dung lượng tối đa 20 MB.
+                    </small>
+
+                    @if (selectedFile is not null)
+                    {
+                        <p style="color:#087b69; margin-top:10px;">
+                            Đã chọn: @selectedFile.Name
+                            (@(Math.Round(selectedFile.Size / 1024.0 / 1024.0, 2)) MB)
+                        </p>
+                    }
+                </div>
+
                 <div>
                     <span>Người tạo</span>
                     <strong>Nguyễn Văn An</strong>
@@ -183,6 +205,42 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
     private string documentType = "PurchaseRequest";
     private string content = "";
 
+private IBrowserFile? selectedFile;
+private sealed class CreatedDocumentResult
+{
+    public int Id { get; set; }
+}
+
+private const long MaxFileSize = 20 * 1024 * 1024;
+
+private void OnFileSelected(InputFileChangeEventArgs e)
+{
+    errorMessage = null;
+    selectedFile = null;
+
+    var file = e.File;
+
+    var extension = System.IO.Path
+        .GetExtension(file.Name)
+        .ToLowerInvariant();
+
+    if (extension is not (
+        ".jpg" or ".jpeg" or ".png" or
+        ".pdf" or ".doc" or ".docx"))
+    {
+        errorMessage = "Định dạng tệp không được hỗ trợ.";
+        return;
+    }
+
+    if (file.Size > MaxFileSize)
+    {
+        errorMessage = "Tệp không được vượt quá 20 MB.";
+        return;
+    }
+
+    selectedFile = file;
+}
+
     private bool saving;
 
     private string? successMessage;
@@ -191,81 +249,137 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
 
     // Nhân viên mẫu đã được seed trong PostgreSQL.
     private const int DemoEmployeeId = 2;
+    
+private async Task CreateAsync()
+{
+    successMessage = null;
+    errorMessage = null;
 
-    private async Task CreateAsync()
+    if (string.IsNullOrWhiteSpace(title))
     {
-        successMessage = null;
-        errorMessage = null;
+        errorMessage = "Vui lòng nhập tên tài liệu.";
+        return;
+    }
 
-        if (string.IsNullOrWhiteSpace(title))
+    if (title.Trim().Length > 200)
+    {
+        errorMessage = "Tên tài liệu không được quá 200 ký tự.";
+        return;
+    }
+    
+    if (string.IsNullOrWhiteSpace(content) &&
+        selectedFile is null)
+    {
+        errorMessage = "Vui lòng nhập nội dung hoặc chọn file đính kèm.";
+        return;
+    }
+
+    saving = true;
+    int? createdDocumentId = null;
+
+    try
+    {
+        var client = await CreateAuthorizedClientAsync();
+        
+        var request = new
         {
-            errorMessage = "Vui lòng nhập tên tài liệu.";
+            Title = title.Trim(),
+            DocumentType = documentType,
+            Content = string.IsNullOrWhiteSpace(content)
+                ? "Nội dung tài liệu nằm trong tệp đính kèm."
+                : content.Trim(),
+            CreatedById = await GetCurrentEmployeeIdAsync()
+        };
+
+        // 1. Tao ban nhap trong PostgreSQL
+        using var response = await client.PostAsJsonAsync(
+            "documents", request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            errorMessage = "Không tạo được tài liệu: " +
+                await response.Content.ReadAsStringAsync();
             return;
         }
 
-        if (title.Trim().Length > 200)
-        {
-            errorMessage = "Tên tài liệu không được quá 200 ký tự.";
-            return;
-        }
+        var created = await response.Content
+            .ReadFromJsonAsync<CreatedDocumentResult>();
 
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            errorMessage = "Vui lòng nhập nội dung tài liệu.";
-            return;
-        }
-
-        saving = true;
-
-        try
-        {
-            var client = await CreateAuthorizedClientAsync();
-
-            var request = new
-            {
-                Title = title.Trim(),
-                DocumentType = documentType,
-                Content = content.Trim(),
-                CreatedById = await GetCurrentEmployeeIdAsync()
-            };
-
-            using var response =
-                await client.PostAsJsonAsync("documents", request);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var message =
-                    await response.Content.ReadAsStringAsync();
-
-                errorMessage =
-                    $"Không tạo được tài liệu: {message}";
-
-                return;
-            }
-
-            
-            successMessage = "Tạo tài liệu thành công! Đã lưu bản nháp.";
-
-            // Tự động ẩn thông báo sau 3 giây
-            _ = HideSuccessToastAsync(++successToastToken);
-
-
-            title = "";
-            documentType = "PurchaseRequest";
-            content = "";
-        }
-        catch (Exception ex) when (
-            ex is HttpRequestException ||
-            ex is TaskCanceledException)
+        if (created is null || created.Id <= 0)
         {
             errorMessage =
-                "Không kết nối được Document.Api: " + ex.Message;
+                "Đã gửi yêu cầu tạo tài liệu nhưng không đọc được mã tài liệu mới.";
+            return;
         }
-        finally
+
+        createdDocumentId = created.Id;
+
+        // 2. Tai file dinh kem neu nguoi dung da chon
+        if (selectedFile is not null)
         {
-            saving = false;
+            using var form = new MultipartFormDataContent();
+
+            await using var stream =
+                selectedFile.OpenReadStream(MaxFileSize);
+
+            using var fileContent = new StreamContent(stream);
+
+            var contentType = string.IsNullOrWhiteSpace(
+                selectedFile.ContentType)
+                ? "application/octet-stream"
+                : selectedFile.ContentType;
+
+            fileContent.Headers.ContentType =
+                new MediaTypeHeaderValue(contentType);
+
+            form.Add(fileContent, "file", selectedFile.Name);
+
+            using var uploadResponse = await client.PostAsync(
+                $"documents/{createdDocumentId.Value}/attachments",
+                form);
+
+            if (!uploadResponse.IsSuccessStatusCode)
+            {
+                errorMessage =
+                    $"Đã tạo bản nháp {createdDocumentId}, " +
+                    "nhưng tải tệp đính kèm thất bại. " +
+                    "Không nhấn Tạo tài liệu lần nữa để tránh tạo trùng. " +
+                    "Chi tiết lỗi: " +
+                    await uploadResponse.Content.ReadAsStringAsync();
+                return;
+            }
         }
+
+        // 3. Hoan thanh
+        successMessage = selectedFile is null
+            ? $"Tạo tài liệu {createdDocumentId} thành công!"
+            : $"Tạo tài liệu {createdDocumentId} và tải file thành công!";
+
+        _ = HideSuccessToastAsync(++successToastToken);
+
+        title = "";
+        documentType = "PurchaseRequest";
+        content = "";
+        selectedFile = null;
     }
+    catch (Exception ex) when (
+        ex is HttpRequestException ||
+        ex is TaskCanceledException ||
+        ex is IOException ||
+        ex is InvalidOperationException ||
+        ex is System.Text.Json.JsonException)
+    {
+        errorMessage = createdDocumentId.HasValue
+            ? $"Đã tạo bản nháp {createdDocumentId}, " +
+              $"nhưng có lỗi khi xử lý tệp: {ex.Message}. " +
+              "Không tạo lại tài liệu để tránh trùng."
+            : "Không thể tạo tài liệu: " + ex.Message;
+    }
+    finally
+    {
+        saving = false;
+    }
+}
 
     private async Task HideSuccessToastAsync(int token)
     {

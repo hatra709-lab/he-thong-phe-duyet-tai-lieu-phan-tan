@@ -1,15 +1,18 @@
-﻿
-@using Microsoft.AspNetCore.Components.Routing
+﻿@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Authorization
 
 <div class="flow-menu">
-
-    <!-- LOGO HỆ THỐNG -->
+    
     <div class="flow-brand">
         <span class="flow-logo">▣</span>
 
         <div>
-            <strong>DocumentFlow</strong>
-            <small>QUẢN LÝ PHÊ DUYỆT NỘI BỘ</small>
+            <AuthorizeView>
+                <Authorized Context="account">
+                    <strong>@account.User.Identity?.Name</strong>
+                    <small>Nhân viên</small>
+                </Authorized>
+            </AuthorizeView>
         </div>
     </div>
 
@@ -49,23 +52,14 @@
 </NavLink>
     </nav>
 
-    <!-- NGƯỜI DÙNG MẪU -->
-    <div class="flow-user">
-        <div class="flow-avatar">NA</div>
-
-        <div class="flow-user-info">
-            <strong>Nguyễn Văn An</strong>
-            <small>Nhân viên · Kinh doanh</small>
-        </div>
-    </div>
-
 </div>
 
 <style>
     .flow-menu {
         display: flex;
         flex-direction: column;
-        min-height: 100%;
+        flex: 1;
+        min-height: 0;
         padding: 26px 15px;
         background: linear-gradient(
             165deg,

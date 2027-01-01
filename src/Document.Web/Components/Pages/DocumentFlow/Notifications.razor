@@ -92,11 +92,9 @@
                         </div>
 
                         <p>@GetMessage(item)</p>
-
+                        
                         <small>
-                            @item.CreatedAt
-                                .ToLocalTime()
-                                .ToString("dd/MM/yyyy HH:mm")
+                            @(item.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))
                         </small>
 
                     </div>
@@ -242,20 +240,29 @@ private async Task<(HttpClient Client, int UserId)>
             markingId = null;
         }
     }
-
+    
     private static string GetMessage(NotificationItem item)
     {
-        if (!string.IsNullOrWhiteSpace(item.Message))
-        {
-            return item.Message;
-        }
+        var message = !string.IsNullOrWhiteSpace(item.Message)
+            ? item.Message
+            : !string.IsNullOrWhiteSpace(item.Content)
+                ? item.Content
+                : "Bạn có một thông báo mới.";
 
-        if (!string.IsNullOrWhiteSpace(item.Content))
-        {
-            return item.Content;
-        }
-
-        return "Bạn có một thông báo mới.";
+        return message
+            .Replace("Tai lieu", "Tài liệu",
+                StringComparison.OrdinalIgnoreCase)
+            .Replace("dang cho ban phe duyet",
+                "đang chờ bạn phê duyệt",
+                StringComparison.OrdinalIgnoreCase)
+            .Replace("da duoc phe duyet",
+                "đã được phê duyệt",
+                StringComparison.OrdinalIgnoreCase)
+            .Replace("da bi tu choi",
+                "đã bị từ chối",
+                StringComparison.OrdinalIgnoreCase)
+            .Replace("Ly do:", "Lý do:",
+                StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class NotificationItem

@@ -351,12 +351,30 @@ app.MapGet("/documents", async (
         query = query.Where(d =>
             d.ApproverId == approverId.Value);
     }
+    
+    List<DocumentEntity> documents;
 
-    var documents = await query
-        .OrderByDescending(d => d.CreatedAt)
-        .ToListAsync();
+    if (role == "Manager")
+    {
+        // Tai lieu dang cho duyet hien thi truoc
+        // Trong nhom cho duyet, tai lieu moi gui len dau
+        documents = await query
+            .OrderByDescending(d => d.Status == "Submitted")
+            .ThenByDescending(d => d.SubmittedAt ?? d.UpdatedAt)
+            .ThenByDescending(d => d.Id)
+            .ToListAsync();
+    }
+    else
+    {
+        // Nhan vien: tai lieu moi tao len dau
+        documents = await query
+            .OrderByDescending(d => d.CreatedAt)
+            .ThenByDescending(d => d.Id)
+            .ToListAsync();
+    }
 
     return Results.Ok(documents);
+
 }).RequireAuthorization();
 
 // ========================================
@@ -402,6 +420,307 @@ app.MapGet("/documents/{id:int}", async (
 
     return Results.Ok(document);
 }).RequireAuthorization();
+
+
+ // API TAI TEP DINH KEM
+ // POST /documents/{id}/attachments
+
+app.MapPost("/documents/{id:int}/attachments", async (
+    int id,
+    IFormFile file,
+    AppDbContext db,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    // Lay ID nhan vien tu JWT
+    if (!int.TryParse(
+        context.User.FindFirst("sub")?.Value,
+        out var userId))
+    {
+        return Results.Forbid();
+    }
+
+    // Chi cho phep tai tep vao tai lieu nhap cua chinh minh
+    var document = await db.Documents
+        .AsNoTracking()
+        .FirstOrDefaultAsync(
+            d => d.Id == id &&
+                 d.CreatedById == userId &&
+                 d.Status == "Draft",
+            cancellationToken);
+
+    if (document is null)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Khong tim thay ban nhap hop le."
+        });
+    }
+
+    // Gioi han kich thuoc 20 MB
+    const long maxFileSize = 20 * 1024 * 1024;
+
+    if (file.Length == 0 || file.Length > maxFileSize)
+    {
+        return Results.BadRequest(new
+        {
+            Message = "Tep phai co du lieu va khong qua 20 MB."
+        });
+    }
+
+    // Khong tin tuong ten tep do nguoi dung cung cap
+    var originalName = Path.GetFileName(
+        file.FileName.Replace('\\', '/'));
+
+    var extension = Path.GetExtension(originalName)
+        .ToLowerInvariant();
+
+    var allowedExtensions = new HashSet<string>
+    {
+        ".jpg", ".jpeg", ".png",
+        ".pdf", ".doc", ".docx"
+    };
+
+    if (!allowedExtensions.Contains(extension) ||
+        originalName.Length == 0 ||
+        originalName.Length > 255)
+    {
+        return Results.BadRequest(new
+        {
+            Message = "Ten hoac dinh dang tep khong hop le."
+        });
+    }
+
+    var contentType = file.ContentType;
+
+    if (string.IsNullOrWhiteSpace(contentType) ||
+        contentType.Length > 100)
+    {
+        return Results.BadRequest(new
+        {
+            Message = "Content-Type khong hop le."
+        });
+    }
+
+    // Luu tai /app/uploads trong Docker Volume
+    var uploadFolder = Path.Combine(
+        app.Environment.ContentRootPath, "uploads");
+
+    Directory.CreateDirectory(uploadFolder);
+
+    var storedFileName =
+        Guid.NewGuid().ToString("N") + extension;
+
+    var filePath = Path.Combine(
+        uploadFolder, storedFileName);
+
+    try
+    {
+        await using (var stream = new FileStream(
+            filePath, FileMode.CreateNew,
+            FileAccess.Write, FileShare.None))
+        {
+            await file.CopyToAsync(
+                stream, cancellationToken);
+        }
+
+        // Luu thong tin tep vao PostgreSQL
+        var attachment = new DocumentAttachment
+        {
+            DocumentId = id,
+            OriginalFileName = originalName,
+            StoredFileName = storedFileName,
+            ContentType = contentType,
+            FileSize = file.Length,
+            UploadedById = userId,
+            UploadedAt = DateTime.UtcNow
+        };
+
+        db.DocumentAttachments.Add(attachment);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Results.Created(
+            $"/documents/{id}/attachments/{attachment.Id}",
+            new
+            {
+                attachment.Id,
+                attachment.DocumentId,
+                attachment.OriginalFileName,
+                attachment.FileSize
+            });
+    }
+    catch
+    {
+        // Khong de lai file rac neu luu that bai
+        if (File.Exists(filePath))
+        {
+            File.Delete(filePath);
+        }
+
+        throw;
+    }
+})
+.RequireAuthorization("EmployeeOnly")
+.DisableAntiforgery();
+
+ // API LAY DANH SACH FILE DINH KEM
+ // GET /documents/{id}/attachments
+
+app.MapGet("/documents/{id:int}/attachments", async (
+    int id,
+    AppDbContext db,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    // Lay thong tin tai khoan tu JWT
+    if (!int.TryParse(
+        context.User.FindFirst("sub")?.Value,
+        out var userId))
+    {
+        return Results.Forbid();
+    }
+
+    var role = context.User.FindFirst("role")?.Value;
+
+    if (role != "Employee" && role != "Manager")
+    {
+        return Results.Forbid();
+    }
+
+    // Kiem tra quyen xem tai lieu
+    var hasAccess = await db.Documents
+        .AsNoTracking()
+        .AnyAsync(d =>
+            d.Id == id &&
+            (
+                (role == "Employee" && d.CreatedById == userId) ||
+                (role == "Manager" && d.ApproverId == userId)
+            ),
+            cancellationToken);
+
+    if (!hasAccess)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Khong tim thay tai lieu hoac khong co quyen truy cap."
+        });
+    }
+
+    // Lay danh sach file tu PostgreSQL
+    var attachments = await db.DocumentAttachments
+        .AsNoTracking()
+        .Where(a => a.DocumentId == id)
+        .OrderByDescending(a => a.UploadedAt)
+        .Select(a => new
+        {
+            a.Id,
+            a.DocumentId,
+            a.OriginalFileName,
+            a.ContentType,
+            a.FileSize,
+            a.UploadedAt
+        })
+        .ToListAsync(cancellationToken);
+
+    return Results.Ok(attachments);
+})
+.RequireAuthorization();
+
+ // API TAI FILE DINH KEM
+ // GET /documents/{id}/attachments/{attachmentId}
+
+app.MapGet("/documents/{id:int}/attachments/{attachmentId:int}", async (
+    int id,
+    int attachmentId,
+    AppDbContext db,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    // Lay danh tinh nguoi dang nhap tu JWT
+    if (!int.TryParse(
+        context.User.FindFirst("sub")?.Value,
+        out var userId))
+    {
+        return Results.Forbid();
+    }
+
+    var role = context.User.FindFirst("role")?.Value;
+
+    // Kiem tra quyen xem tai lieu
+    var hasAccess = await db.Documents
+        .AsNoTracking()
+        .AnyAsync(d =>
+            d.Id == id &&
+            (
+                (role == "Employee" && d.CreatedById == userId) ||
+                (role == "Manager" && d.ApproverId == userId)
+            ),
+            cancellationToken);
+
+    if (!hasAccess)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Khong tim thay tai lieu hoac khong co quyen."
+        });
+    }
+
+    // Tim file dinh kem trong PostgreSQL
+    var attachment = await db.DocumentAttachments
+        .AsNoTracking()
+        .FirstOrDefaultAsync(
+            a => a.Id == attachmentId &&
+                 a.DocumentId == id,
+            cancellationToken);
+
+    if (attachment is null)
+    {
+        return Results.NotFound(new
+        {
+            Message = "Khong tim thay file dinh kem."
+        });
+    }
+
+    // Lay file tu Docker Volume
+    var uploadFolder = Path.Combine(
+        app.Environment.ContentRootPath, "uploads");
+
+    var storedName = Path.GetFileName(
+        attachment.StoredFileName);
+
+    var filePath = Path.Combine(uploadFolder, storedName);
+
+    if (!File.Exists(filePath))
+    {
+        return Results.NotFound(new
+        {
+            Message = "File khong ton tai tren may chu."
+        });
+    }
+
+    // Xac dinh kieu file tu phan mo rong da cho phep
+    var extension = Path.GetExtension(storedName)
+        .ToLowerInvariant();
+
+    var contentType = extension switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".pdf" => "application/pdf",
+        ".doc" => "application/msword",
+        ".docx" =>
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        _ => "application/octet-stream"
+    };
+
+    return Results.File(
+        filePath,
+        contentType: contentType,
+        fileDownloadName: attachment.OriginalFileName,
+        enableRangeProcessing: true);
+})
+.RequireAuthorization();
 
 // ========================================
 // API 4: GỬI TÀI LIỆU PHÊ DUYỆT
@@ -458,12 +777,19 @@ app.MapPost("/documents/{id:int}/submit", async (
         });
     }
 
-    var now = DateTime.UtcNow;
-
-    // Bước 4: Bắt đầu transaction
+    // Bước 4: Bat dau transaction
     await using var transaction =
         await db.Database.BeginTransactionAsync();
 
+    // Khoa theo truong phong duoc giao phe duyet
+    // Dong bo voi API Approve va Reject
+    await db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT pg_advisory_xact_lock(824061, {document.ApproverId})");
+
+    // Lay thoi diem gui sau khi da giu khoa
+    var now = DateTime.UtcNow;
+
+    
     // Bước 5: Chuyển Draft -> Submitted
     // Chỉ cập nhật khi trạng thái vẫn là Draft
     var updated = await db.Documents
@@ -472,15 +798,8 @@ app.MapPost("/documents/{id:int}/submit", async (
             d.Status == "Draft")
         .ExecuteUpdateAsync(setters => setters
             .SetProperty(d => d.Status, "Submitted")
-            .SetProperty(d => d.UpdatedAt, now));
-
-    if (updated == 0)
-    {
-        return Results.Conflict(new
-        {
-            Message = "Trạng thái tài liệu đã thay đổi."
-        });
-    }
+            .SetProperty(d => d.UpdatedAt, now)
+            .SetProperty(d => d.SubmittedAt, now));
 
     // Bước 6: Ghi lịch sử xử lý
     var history = new DocumentHistory
@@ -669,15 +988,22 @@ app.MapPost("/documents/{id:int}/approve", async (
         });
     }
 
-    var now = DateTime.UtcNow;
+    
+    // 6. Bat dau transaction truoc khi kiem tra FIFO
+    await using var transaction =
+        await db.Database.BeginTransactionAsync();
 
-    // FIFO: Tai lieu gui truoc phai duoc duyet truoc.
+    // Dung cung khoa voi chuc nang phe duyet
+    await db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT pg_advisory_xact_lock(824061, {request.ActorId})");
+
+    // Kiem tra FIFO sau khi giu khoa
     var firstDocumentId = await db.Documents
         .AsNoTracking()
         .Where(d =>
             d.Status == "Submitted" &&
             d.ApproverId == request.ActorId)
-        .OrderBy(d => d.UpdatedAt)
+        .OrderBy(d => d.SubmittedAt ?? d.UpdatedAt)
         .ThenBy(d => d.Id)
         .Select(d => d.Id)
         .FirstOrDefaultAsync();
@@ -686,14 +1012,12 @@ app.MapPost("/documents/{id:int}/approve", async (
     {
         return Results.Conflict(new
         {
-            message = "Tài liệu chưa đến lượt phê duyệt.",
-            firstDocumentId = firstDocumentId
+            message = "Tài liệu chưa đến lượt xử lý.",
+            firstDocumentId
         });
     }
 
-    // 5. Bắt đầu transaction
-    await using var transaction =
-        await db.Database.BeginTransactionAsync();
+    var now = DateTime.UtcNow;
 
     // 6. Chuyển Submitted -> Approved
     var updated = await db.Documents
@@ -846,15 +1170,23 @@ app.MapPost("/documents/{id:int}/reject", async (
         });
     }
 
-    var now = DateTime.UtcNow;
+    
+    // 6. Bat dau transaction truoc khi kiem tra FIFO
+    await using var transaction =
+        await db.Database.BeginTransactionAsync();
 
-    // FIFO: Tai lieu gui truoc phai duoc xu ly truoc.
+    // Khoa xu ly theo tung truong phong
+    // Hai yeu cau cua cung truong phong phai cho nhau
+    await db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT pg_advisory_xact_lock(824061, {request.ActorId})");
+
+    // Kiem tra FIFO sau khi da giu khoa
     var firstDocumentId = await db.Documents
         .AsNoTracking()
         .Where(d =>
             d.Status == "Submitted" &&
             d.ApproverId == request.ActorId)
-        .OrderBy(d => d.UpdatedAt)
+        .OrderBy(d => d.SubmittedAt ?? d.UpdatedAt)
         .ThenBy(d => d.Id)
         .Select(d => d.Id)
         .FirstOrDefaultAsync();
@@ -863,14 +1195,12 @@ app.MapPost("/documents/{id:int}/reject", async (
     {
         return Results.Conflict(new
         {
-            message = "Tài liệu chưa đến lượt xử lý.",
-            firstDocumentId = firstDocumentId
+            message = "Tài liệu chưa đến lượt phê duyệt.",
+            firstDocumentId
         });
     }
 
-    // 6. Bắt đầu transaction
-    await using var transaction =
-        await db.Database.BeginTransactionAsync();
+    var now = DateTime.UtcNow;
 
     // 7. Chuyển Submitted -> Rejected
     var updated = await db.Documents

@@ -8,12 +8,13 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Roles = "Employee,Manager")]
 @rendermode InteractiveServer
-
 @using System.Net
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.Components
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <RolePathGuard @key="Navigation.Uri" />
 
@@ -106,6 +107,37 @@
                         </div>
                     </div>
 
+                    <div class="detail-field">
+                        <label>File đính kèm</label>
+                        @if (!string.IsNullOrWhiteSpace(downloadError))
+                        {
+                            <p style="color:#ba5060">@downloadError</p>
+                        }
+                        @if (attachments.Count == 0)
+                        {
+                            <p>Không có file đính kèm.</p>
+                        }
+                        else
+                        {
+                            <div class="attachment-list">
+                                @foreach (var file in attachments)
+                                {
+                                    <div class="attachment-item" @key="file.Id">
+                                        <span>📎 @file.OriginalFileName</span>
+                                        <small>
+                                            @(Math.Round(file.FileSize / 1024.0, 1)) KB
+                                        </small>
+                                        <button type="button"
+                                                class="attachment-download"
+                                                disabled="@(downloadingId.HasValue)"
+                                            @onclick="() => DownloadAttachmentAsync(file)">
+                                            @(downloadingId == file.Id ? "Đang tải..." : "Tải xuống")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
                 </div>
             </div>
 
@@ -204,17 +236,23 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
 
     [Parameter]
     public int? Id { get; set; }
-
     private int selectedId = 1;
-
     private bool loading = false;
-
     private string? errorMessage;
-
     private DocumentData? document;
-
-    private List<HistoryData> history = new();
-
+    private List<HistoryData> history = new(); 
+    private List<AttachmentItem> attachments = new();
+    private int? downloadingId;
+    private string? downloadError;
+    public sealed class AttachmentItem
+    {
+        public int Id { get; set; }
+        public int DocumentId { get; set; }
+        public string OriginalFileName { get; set; } = "";
+        public string ContentType { get; set; } = "";
+        public long FileSize { get; set; }
+        public DateTime UploadedAt { get; set; }
+    }
     protected override async Task OnParametersSetAsync()
     {
         if (Id.HasValue && Id.Value > 0)
@@ -228,7 +266,56 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
     {
         await LoadDocumentAsync(selectedId);
     }
+    private async Task DownloadAttachmentAsync(AttachmentItem file)
+    {
+        if (document is null || downloadingId.HasValue)
+            return;
 
+        downloadingId = file.Id;
+        downloadError = null;
+
+        try
+        {
+            using var client = await CreateAuthorizedClientAsync();
+
+            using var response = await client.GetAsync(
+                $"documents/{document.Id}/attachments/{file.Id}",
+                HttpCompletionOption.ResponseHeadersRead);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                downloadError =
+                    $"Không thể tải file. HTTP {(int)response.StatusCode}.";
+                return;
+            }
+
+            await using var stream =
+                await response.Content.ReadAsStreamAsync();
+
+            using var streamRef = new DotNetStreamReference(stream);
+
+            await using var module =
+                await JS.InvokeAsync<IJSObjectReference>(
+                    "import", "./js/attachmentDownload.js");
+
+            await module.InvokeVoidAsync(
+                "downloadFile",
+                file.OriginalFileName,
+                streamRef);
+        }
+        catch (Exception ex) when (
+            ex is HttpRequestException ||
+            ex is TaskCanceledException ||
+            ex is IOException ||
+            ex is JSException)
+        {
+            downloadError = "Không thể tải file: " + ex.Message;
+        }
+        finally
+        {
+            downloadingId = null;
+        }
+    }
     private async Task LoadDocumentAsync(int id)
     {
         if (id <= 0)
@@ -236,6 +323,7 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
             errorMessage = "Mã tài liệu phải lớn hơn 0.";
             document = null;
             history.Clear();
+            attachments.Clear();
             return;
         }
 
@@ -277,6 +365,10 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
             history = await historyResponse.Content
                 .ReadFromJsonAsync<List<HistoryData>>()
                 ?? new();
+            
+            attachments = await client.GetFromJsonAsync<List<AttachmentItem>>(
+            $"documents/{id}/attachments") ?? new();
+
         }
         catch (Exception ex) when (
             ex is HttpRequestException ||
@@ -512,5 +604,48 @@ private async Task<HttpClient> CreateAuthorizedClientAsync()
     .detail-error {
         background: #fff0f0;
         color: #ba5060;
+    }
+
+    .attachment-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 10px;
+    }
+
+    .attachment-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 15px;
+        background: #f0f8ff;
+        border: 1px solid #dbeafe;
+        border-radius: 10px;
+        color: #24527d;
+    }
+
+    .attachment-item small {
+        color: #6b8197;
+    }
+
+    .attachment-download {
+        padding: 9px 14px;
+        border: none;
+        border-radius: 9px;
+        background: #e5f9f1;
+        color: #087b69;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .attachment-download:hover {
+        background: #c9f0e0;
+    }
+
+    .attachment-download:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
     }
 </style>
